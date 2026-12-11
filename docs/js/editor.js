@@ -7,7 +7,8 @@ import {
 import { renderPageCanvas, bgURL, exportPDF, shareOrDownload } from './export.js';
 import { Recorder, fmtTime } from './audio.js';
 import { importFile, IMPORT_ACCEPT } from './slides.js';
-import { $, $$, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile } from './ui.js';
+import { themePicker, applyTheme } from './theme.js';
+import { $, $$, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile, colorPicker } from './ui.js';
 
 // ---------- Settings ----------
 const SETTINGS_KEY = 'inkwell.settings';
@@ -32,8 +33,9 @@ export const settings = (() => {
 })();
 export function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
 
-const PEN_COLORS = ['#1d1d1f', '#1f5fbf', '#d23a3a', '#2f8f4e', '#7d3cc4', '#e07b1a', '#8a8f98'];
-const HL_COLORS = ['#ffe14d', '#8ef0a0', '#ff8fc8', '#8fd3ff', '#ffb35c'];
+// 10 everyday colors on the toolbar; the rainbow button opens the full picker.
+const PEN_COLORS = ['#1d1d1f', '#6b6f76', '#1f5fbf', '#2fa8e0', '#2f8f4e', '#d23a3a', '#e07b1a', '#e2b100', '#7d3cc4', '#d63c8a'];
+const HL_COLORS = ['#ffe14d', '#ffb35c', '#ff8fc8', '#ff8a8a', '#c9a7ff', '#8fd3ff', '#7fe8d8', '#8ef0a0', '#d4f27a', '#cfd3d9'];
 const SIZES = { pen: [3, 5, 9], highlighter: [18, 28, 42], eraser: [10, 24, 50], shape: [3, 5, 9], text: [24, 32, 46] };
 const TOOLS = ['pen', 'highlighter', 'eraser', 'lasso', 'shape', 'text'];
 
@@ -811,7 +813,7 @@ async function toggleRecording() {
   try {
     await S.recorder.begin();
     R.mic.classList.add('recording');
-    R.mic.innerHTML = icons.stop;
+    R.mic.innerHTML = icons.stop + '<span>Stop</span>';
     toast('Recording — your notes will sync with the audio');
   } catch (e) {
     toast('Microphone not available: ' + e.message, 3500);
@@ -820,14 +822,14 @@ async function toggleRecording() {
 async function stopRecording() {
   const rec = await S.recorder.finish(S.nb.id);
   R.mic.classList.remove('recording');
-  R.mic.innerHTML = icons.mic;
+  R.mic.innerHTML = icons.mic + '<span>Record</span>';
   if (rec) toast(`Recording saved (${fmtTime(rec.duration)})`);
 }
 
 async function showRecordings() {
   const recs = (await db.byNotebook('audio', S.nb.id)).sort((a, b) => b.created - a.created);
   if (!recs.length) { toast('No recordings yet — tap the mic to record'); return; }
-  actions('Recordings', recs.map(r => ({ label: `${r.name} · ${fmtTime(r.duration)}`, icon: 'play', fn: () => openAudio(r) })));
+  actions('Recordings', recs.map(r => ({ label: `${r.name} · ${fmtTime(r.duration)}`, icon: 'play', fn: () => openAudio(r) })), R.mic);
 }
 
 function openAudio(rec) {
@@ -899,9 +901,9 @@ function buildOptions() {
   if (conf.color !== undefined) {
     const colors = tool === 'highlighter' ? HL_COLORS : PEN_COLORS;
     for (const c of colors) o.append(el('button', { class: 'swatch' + (conf.color === c ? ' on' : ''), style: `--c:${c}`, 'aria-label': c, onclick: () => setOpt('color', c) }));
-    const custom = el('input', { type: 'color', class: 'swatch custom', value: conf.color, title: 'Custom color' });
-    custom.addEventListener('input', () => { conf.color = custom.value; saveSettings(); applyTextStyle(); });
-    custom.addEventListener('change', () => setOpt('color', custom.value));
+    const isCustom = !colors.includes(conf.color);
+    const custom = el('button', { class: 'swatch custom' + (isCustom ? ' on' : ''), title: 'More colors', 'aria-label': 'More colors', style: isCustom ? `--c:${conf.color}` : '' });
+    custom.onclick = () => colorPicker(custom, conf.color, c => setOpt('color', c));
     o.append(custom, el('span', { class: 'sep' }));
   }
   SIZES[tool].forEach((sz, i) => {
@@ -920,11 +922,19 @@ function buildOptions() {
   if (tool === 'text') o.append(el('span', { class: 'hint' }, 'Tap the page to add text.'));
 }
 
+function updateToolInk() {
+  const pen = R.tools.querySelector('[data-tool=pen]'), hl = R.tools.querySelector('[data-tool=highlighter]'), sh = R.tools.querySelector('[data-tool=shape]');
+  pen && pen.style.setProperty('--ink', settings.tools.pen.color);
+  hl && hl.style.setProperty('--ink', settings.tools.highlighter.color);
+  sh && sh.style.setProperty('--ink', settings.tools.shape.color);
+}
+
 function setOpt(key, value) {
   settings.tools[S.tool][key] = value;
   saveSettings();
   buildOptions();
   applyTextStyle();
+  updateToolInk();
 }
 
 function applyTextStyle() {
@@ -1028,22 +1038,28 @@ async function applyPaper(template, paperColor, all) {
   renderBg();
 }
 
-function moreMenu() {
+function moreMenu(anchor) {
   actions(S.nb.title, [
-    { label: 'Fit page to screen', icon: 'pages', fn: () => { fitWidth(); layoutCanvases(); rememberView(); } },
+    { label: 'Fit page to screen', icon: 'fit', fn: () => { fitWidth(); layoutCanvases(); rememberView(); } },
     { label: 'Paper & template…', icon: 'paper', fn: () => paperDialog(applyPaper, S.page) },
     { label: 'Add page after this one', icon: 'plus', fn: () => addPage() },
     { label: 'Insert PDF, slides or images…', icon: 'share', fn: insertFromFile },
     clipboard && { label: 'Paste', icon: 'copy', fn: paste },
+    '-',
     { label: 'Recordings…', icon: 'mic', fn: showRecordings },
     { label: 'Export notebook as PDF', icon: 'share', fn: exportNotebook },
     { label: 'Export this page as image', icon: 'image', fn: exportPageImage },
-    { label: 'Rename notebook', icon: 'pen', fn: rename },
+    '-',
+    { label: 'Theme…', icon: 'palette', fn: () => {
+      const m = custom([el('h3', {}, 'Theme'), themePicker(settings.theme || 'auto', id => { settings.theme = id; saveSettings(); applyTheme(id); })]);
+      m.box.classList.add('wide');
+    } },
+    { label: 'Rename notebook', icon: 'rename', fn: rename },
     { label: 'Clear this page', icon: 'trash', danger: true, fn: async () => {
       if (!(await confirm('Erase everything on this page?', 'Clear'))) return;
       pushUndo(); S.page.strokes = []; S.page.texts = []; S.page.images = []; clearSelection(); renderInk(); renderTexts(); changed();
     } },
-  ]);
+  ], anchor);
 }
 
 async function insertFromFile() {
@@ -1100,16 +1116,17 @@ async function rename() {
 
 // ---------- Wiring ----------
 function bindUI() {
-  for (const t of TOOLS) {
-    R.tools.append(el('button', { class: 'icon-btn tool', 'data-tool': t, title: t[0].toUpperCase() + t.slice(1), html: icons[t], onclick: () => setTool(t) }));
-  }
-  R.tools.append(el('button', { class: 'icon-btn tool', title: 'Insert image', html: icons.image, onclick: insertImage }));
-  $('#edBack').innerHTML = icons.back;
+  const LABELS = { pen: 'Pen', highlighter: 'Highlight', eraser: 'Eraser', lasso: 'Lasso', shape: 'Shapes', text: 'Text' };
+  const btn = (attrs, icon, label) => el('button', { class: 'tool', ...attrs, html: `${icons[icon]}<span>${label}</span>` });
+  for (const t of TOOLS) R.tools.append(btn({ 'data-tool': t, 'aria-label': LABELS[t], onclick: () => setTool(t) }, t, LABELS[t]));
+  R.tools.append(btn({ 'aria-label': 'Insert photo', onclick: insertImage }, 'image', 'Photo'));
+  updateToolInk();
+  $('#edBack').innerHTML = icons.back + '<span>Library</span>';
   $('#edBack').onclick = closeEditor;
-  R.undo.innerHTML = icons.undo; R.undo.onclick = undo;
-  R.redo.innerHTML = icons.redo; R.redo.onclick = redo;
-  R.mic.innerHTML = icons.mic; R.mic.onclick = toggleRecording;
-  $('#edMore').innerHTML = icons.more; $('#edMore').onclick = moreMenu;
+  R.undo.innerHTML = icons.undo + '<span>Undo</span>'; R.undo.onclick = undo;
+  R.redo.innerHTML = icons.redo + '<span>Redo</span>'; R.redo.onclick = redo;
+  R.mic.innerHTML = icons.mic + '<span>Record</span>'; R.mic.onclick = toggleRecording;
+  $('#edMore').innerHTML = icons.more + '<span>More</span>'; $('#edMore').onclick = e => moreMenu(e.currentTarget);
   R.title.onclick = rename;
   $('#prevPage').innerHTML = icons.prev; $('#prevPage').onclick = () => gotoPage(S.idx - 1);
   $('#nextPage').innerHTML = icons.next; $('#nextPage').onclick = () => gotoPage(S.idx + 1);

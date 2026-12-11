@@ -13,7 +13,7 @@ A GoodNotes / Notability-style note-taking app built for iPad and Apple Pencil. 
 | | |
 |---|---|
 | **Apple Pencil** | Pressure-sensitive ink on Pencil 1/2/Pro; speed-based line weight on the USB-C Pencil (which has no pressure). Palm rejection: once you use the Pencil, fingers scroll instead of draw. |
-| **Pens** | Ballpoint, fountain and brush styles, 7 colors plus a custom picker, 3 thicknesses |
+| **Pens** | Ballpoint, fountain and brush styles, 10 colors on the toolbar plus a full color picker, 3 thicknesses |
 | **Highlighter** | Translucent, doesn't cover the ink underneath |
 | **Eraser** | Stroke eraser in 3 sizes |
 | **Shapes** | Shape tool, or *draw and hold* with the pen to snap to a perfect line, circle, rectangle or triangle |
@@ -25,6 +25,7 @@ A GoodNotes / Notability-style note-taking app built for iPad and Apple Pencil. 
 | **Audio** | Record a lecture while you write. On playback, ink appears in sync with the audio, and tapping any ink jumps to that moment (like Notability) |
 | **Organize** | Notebooks with covers, folders, search, sort by recent or name, page thumbnails, reorder/duplicate/delete pages |
 | **Gestures** | Pinch to zoom to any level — it stays locked where you leave it, across pages and when you reopen the notebook (••• → Fit page to screen resets it), two fingers to scroll, **two-finger tap to undo**, swipe to change pages |
+| **Themes** | Auto (follows iPad light/dark), Classic, Paper, Forest, Lavender, Graphite, Midnight, Ocean — Settings → Theme, or ••• → Theme… inside a notebook |
 | **Backup** | One-file backup and restore of every notebook (save it to iCloud Drive) |
 
 ## Your data
@@ -43,7 +44,8 @@ docs/                 The app (served by GitHub Pages)
   js/slides.js        PowerPoint (.pptx) and image import
   js/db.js            IndexedDB storage, backup/restore
   js/audio.js         Audio recording
-  js/ui.js            Icons, dialogs, toasts
+  js/ui.js            Icons, menus, dialogs, color picker, toasts
+  js/theme.js         App color themes
   sw.js               Offline cache
   vendor/             perfect-freehand, pdf.js, jsPDF (bundled for offline use)
 capacitor.config.json Native iOS wrapper config

@@ -2,13 +2,13 @@
 const P = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 
 export const icons = {
-  pen: P('<path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/>'),
-  highlighter: P('<path d="M9 15l-3 3v2h4l3-3"/><path d="M9 15l7-11 4 4-11 7z"/><path d="M4 21h16" opacity=".5"/>'),
-  eraser: P('<path d="M7 21h12"/><path d="M5 15l9-9 5 5-8 8H8z"/><path d="M10 10l5 5"/>'),
-  lasso: P('<path d="M7 17c-3-1-4-3-4-6 0-4 4-7 9-7s9 3 9 7-4 7-9 7c-1 0-2 0-3-.3"/><circle cx="7" cy="18" r="1.6"/><path d="M7 19.5c0 1.5-1 2.5-2 2.5"/>'),
-  shape: P('<circle cx="8" cy="8" r="4.5"/><rect x="11" y="11" width="9" height="9" rx="1"/>'),
-  text: P('<path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/>'),
-  image: P('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-8 8"/>'),
+  pen: P('<path d="M15.2 3.8l5 5L9 20.2l-6 .8.8-6z" fill="var(--tool-fill)"/><path d="M13 6l5 5"/><path d="M3.8 15l5.2 5.2-6 .8z" fill="var(--ink, currentColor)" stroke="var(--ink, currentColor)"/>'),
+  highlighter: P('<path d="M14 3.5l6.5 6.5-7.5 7.5H9.5V14z" fill="var(--tool-fill)"/><path d="M9.5 14l3.5 3.5"/><path d="M9.5 17.5L7 20h4z" fill="currentColor"/><rect x="2.5" y="20.3" width="19" height="2.6" rx="1.3" fill="var(--ink, #ffe14d)" stroke="none"/>'),
+  eraser: P('<path d="M3.6 14.4l9.6-9.6a2 2 0 012.8 0l3.2 3.2a2 2 0 010 2.8L10 20H8.4z" fill="var(--tool-fill)"/><path d="M3.6 14.4L8.4 20H10l3.2-3.2-5.6-5.6z" fill="#f4a5b5"/><path d="M10 20h10"/>'),
+  lasso: P('<ellipse cx="12.5" cy="9.5" rx="8" ry="5.5" stroke-dasharray="3.2 2.6"/><circle cx="7.6" cy="14.6" r="1.7" fill="currentColor"/><path d="M7.2 16.3c-.6 2 .2 3.8 2.3 4.9"/>'),
+  shape: P('<circle cx="7.5" cy="8" r="4.5" fill="var(--tool-fill)"/><path d="M17 3l4.2 7h-8.4z" fill="var(--tool-fill)"/><rect x="10.5" y="12.5" width="9" height="8.5" rx="1.5" fill="var(--tool-fill)"/>'),
+  text: P('<rect x="2.8" y="3.5" width="18.4" height="17" rx="3" fill="var(--tool-fill)"/><path d="M7.5 8.2h9M12 8.2v8.6M10 16.8h4" stroke-width="2"/>'),
+  image: P('<rect x="2.8" y="4" width="18.4" height="16" rx="2.5" fill="var(--tool-fill)"/><circle cx="8.5" cy="9.5" r="1.9" fill="#f2b632" stroke="none"/><path d="M3 17.5l5-4.5 4 3.5 3.5-3 5.7 5"/>'),
   undo: P('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>'),
   redo: P('<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/>'),
   back: P('<path d="M15 18l-6-6 6-6"/>'),
@@ -27,6 +27,10 @@ export const icons = {
   gear: P('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>'),
   trash: P('<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>'),
   copy: P('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>'),
+  close: P('<path d="M6 6l12 12M18 6L6 18"/>'),
+  fit: P('<path d="M4 9V5a1 1 0 011-1h4M20 9V5a1 1 0 00-1-1h-4M4 15v4a1 1 0 001 1h4M20 15v4a1 1 0 01-1 1h-4"/><rect x="8" y="8" width="8" height="8" rx="1"/>'),
+  rename: P('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>'),
+  palette: P('<path d="M12 3a9 9 0 100 18c1.2 0 1.8-.9 1.4-2-.5-1.2.3-2.5 1.6-2.5H17a4 4 0 004-4c0-5-4-9.5-9-9.5z"/><circle cx="7.5" cy="11" r="1.3" fill="currentColor"/><circle cx="10.5" cy="7" r="1.3" fill="currentColor"/><circle cx="15.5" cy="7.5" r="1.3" fill="currentColor"/>'),
   search: P('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/>'),
 };
 
@@ -52,30 +56,76 @@ export function toast(msg, ms = 2200) {
   setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, ms);
 }
 
-function modal(content, { onClose } = {}) {
-  const back = el('div', { class: 'modal-back' });
-  const box = el('div', { class: 'modal' }, content);
+function modal(content, { onClose, anchor } = {}) {
+  const nodes = [].concat(content);
+  const pop = anchor && window.innerWidth >= 600;
+  const back = el('div', { class: 'modal-back' + (pop ? ' pop' : '') });
+  const box = el('div', { class: pop ? 'popover' : 'modal' });
+  let closed = false;
+  const close = () => {
+    if (closed) return; closed = true;
+    back.classList.remove('show'); setTimeout(() => back.remove(), 180); onClose && onClose();
+  };
+  // Dialogs get a header bar (title + close button) that matches the app's toolbars.
+  if (nodes[0] instanceof HTMLElement && nodes[0].tagName === 'H3') {
+    const title = nodes.shift();
+    box.append(el('div', { class: 'modal-head' }, [title, el('button', { class: 'icon-btn close-x', 'aria-label': 'Close', html: icons.close, onclick: close })]));
+  }
+  box.append(el('div', { class: 'modal-body' }, nodes));
   back.append(box);
-  const close = () => { back.classList.remove('show'); setTimeout(() => back.remove(), 200); onClose && onClose(); };
   back.addEventListener('pointerdown', e => { if (e.target === back && !back.classList.contains('locked')) close(); });
   document.body.append(back);
+  if (pop) placePopover(box, anchor);
   requestAnimationFrame(() => back.classList.add('show'));
   return { back, box, close };
 }
 
-// Action sheet. items: [{label, icon?, danger?, fn}] ; returns nothing
-export function actions(title, items) {
+// Position a popover under (or above) the button that opened it, with an arrow pointing at it.
+function placePopover(box, anchor) {
+  const r = anchor.getBoundingClientRect();
+  const w = box.offsetWidth, vw = window.innerWidth, vh = window.innerHeight;
+  const left = Math.max(10, Math.min(vw - w - 10, r.left + r.width / 2 - w / 2));
+  const below = vh - r.bottom > r.top;
+  box.style.left = left + 'px';
+  if (below) { box.style.top = r.bottom + 12 + 'px'; box.style.maxHeight = vh - r.bottom - 24 + 'px'; }
+  else { box.style.bottom = vh - r.top + 12 + 'px'; box.style.maxHeight = r.top - 24 + 'px'; box.classList.add('above'); }
+  box.style.setProperty('--arrow-x', Math.max(18, Math.min(w - 18, r.left + r.width / 2 - left)) + 'px');
+  box.style.transformOrigin = `${r.left + r.width / 2 - left}px ${below ? 0 : '100%'}`;
+}
+
+// Menu. items: [{label, icon?, danger?, fn}] or '-' for a divider. anchor: the button that opened it.
+export function actions(title, items, anchor = null) {
   const list = el('div', { class: 'sheet-list' });
-  const m = modal([el('h3', {}, title), list]);
+  const pop = anchor && window.innerWidth >= 600;
+  const m = modal(pop ? [el('div', { class: 'pop-title' }, title), list] : [el('h3', {}, title), list], { anchor });
   for (const it of items) {
     if (!it) continue;
+    if (it === '-') { list.append(el('div', { class: 'sheet-sep' })); continue; }
     list.append(el('button', {
       class: 'sheet-item' + (it.danger ? ' danger' : ''),
-      html: (it.icon ? icons[it.icon] : '') + `<span>${it.label}</span>`,
+      html: `<span class="sheet-icon">${it.icon ? icons[it.icon] : ''}</span><span>${it.label}</span>`,
       onclick: () => { m.close(); setTimeout(() => it.fn(), 50); },
     }));
   }
-  list.append(el('button', { class: 'sheet-item cancel', onclick: m.close }, 'Cancel'));
+}
+
+// In-app color picker (instead of the iPad's system picker), opened from a button.
+export function colorPicker(anchor, current, onPick) {
+  const hues = [0, 25, 45, 60, 90, 140, 175, 200, 220, 260, 285, 320];
+  const rows = [[92, 70], [80, 55], [65, 45], [55, 33]];
+  const grid = el('div', { class: 'color-grid' });
+  const grays = ['#000000', '#3a3a3c', '#636366', '#8e8e93', '#c7c7cc', '#ffffff'];
+  const add = c => grid.append(el('button', { class: 'swatch' + (c.toLowerCase() === (current || '').toLowerCase() ? ' on' : ''), style: `--c:${c}`, 'aria-label': c, onclick: () => { onPick(c); m.close(); } }));
+  for (const [sat, light] of rows) for (const h of hues) add(hslHex(h, sat, light));
+  const grayRow = el('div', { class: 'color-grid grays' });
+  for (const g of grays) grayRow.append(el('button', { class: 'swatch' + (g === current ? ' on' : ''), style: `--c:${g}`, 'aria-label': g, onclick: () => { onPick(g); m.close(); } }));
+  const m = modal([el('div', { class: 'pop-title' }, 'Color'), grid, grayRow], { anchor });
+}
+function hslHex(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))))).toString(16).padStart(2, '0');
+  return `#${f(0)}${f(8)}${f(4)}`;
 }
 
 export function prompt(title, value = '', placeholder = '') {

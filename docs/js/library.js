@@ -4,6 +4,7 @@ import { drawTemplate, TEMPLATES, PAPER_COLORS } from './ink.js';
 import { exportPDF, shareOrDownload } from './export.js';
 import { importFile, IMPORT_ACCEPT } from './slides.js';
 import { openEditor, settings, saveSettings } from './editor.js';
+import { themePicker, applyTheme } from './theme.js';
 import { $, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile } from './ui.js';
 
 const COVERS = ['#3b6ea8', '#c0504d', '#4f8a5b', '#8064a2', '#d98b2b', '#2f3b4c', '#c76b98', '#3a9a9a'];
@@ -24,7 +25,7 @@ export async function renderLibrary() {
   for (const nb of list) {
     const cover = el('div', { class: 'cover', style: `--cover:${nb.cover}` });
     if (nb.thumb) cover.append(el('img', { src: nb.thumb, alt: '' }));
-    const more = el('button', { class: 'card-more', html: icons.more, 'aria-label': 'Notebook options', onclick: e => { e.stopPropagation(); notebookMenu(nb, folders); } });
+    const more = el('button', { class: 'card-more', html: icons.more, 'aria-label': 'Notebook options', onclick: e => { e.stopPropagation(); notebookMenu(nb, folders, e.currentTarget); } });
     const card = el('div', { class: 'card', role: 'button', tabindex: 0 }, [
       cover,
       el('div', { class: 'card-meta' }, [
@@ -59,8 +60,8 @@ function renderFolders(folders, notebooks) {
     if (id !== 'all') {
       let timer;
       const f = folders.find(x => x.id === id);
-      b.addEventListener('contextmenu', e => { e.preventDefault(); folderMenu(f); });
-      b.addEventListener('pointerdown', () => (timer = setTimeout(() => folderMenu(f), 550)));
+      b.addEventListener('contextmenu', e => { e.preventDefault(); folderMenu(f, b); });
+      b.addEventListener('pointerdown', () => (timer = setTimeout(() => folderMenu(f, b), 550)));
       ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => clearTimeout(timer)));
     }
     bar.append(b);
@@ -79,9 +80,9 @@ async function newFolder() {
   renderLibrary();
 }
 
-function folderMenu(f) {
+function folderMenu(f, anchor) {
   actions(f.name, [
-    { label: 'Rename folder', icon: 'pen', fn: async () => { const n = await prompt('Rename folder', f.name); if (n) { f.name = n; await db.put('folders', f); renderLibrary(); } } },
+    { label: 'Rename folder', icon: 'rename', fn: async () => { const n = await prompt('Rename folder', f.name); if (n) { f.name = n; await db.put('folders', f); renderLibrary(); } } },
     { label: 'Delete folder (keeps notebooks)', icon: 'trash', danger: true, fn: async () => {
       if (!(await confirm(`Delete folder "${f.name}"? Notebooks inside move to All notebooks.`))) return;
       for (const nb of await db.all('notebooks')) if (nb.folderId === f.id) { nb.folderId = null; await db.put('notebooks', nb); }
@@ -89,24 +90,25 @@ function folderMenu(f) {
       state.folder = 'all';
       renderLibrary();
     } },
-  ]);
+  ], anchor);
 }
 
-function notebookMenu(nb, folders) {
+function notebookMenu(nb, folders, anchor) {
   actions(nb.title, [
     { label: 'Open', icon: 'pages', fn: () => open(nb.id) },
-    { label: 'Rename', icon: 'pen', fn: async () => { const t = await prompt('Rename notebook', nb.title); if (t) { nb.title = t; await db.put('notebooks', nb); renderLibrary(); } } },
-    { label: 'Move to folder…', icon: 'folder', fn: () => moveToFolder(nb, folders) },
-    { label: 'Change cover color', icon: 'paper', fn: () => coverPicker(nb) },
+    { label: 'Rename', icon: 'rename', fn: async () => { const t = await prompt('Rename notebook', nb.title); if (t) { nb.title = t; await db.put('notebooks', nb); renderLibrary(); } } },
+    { label: 'Move to folder…', icon: 'folder', fn: () => moveToFolder(nb, folders, anchor) },
+    { label: 'Change cover color', icon: 'palette', fn: () => coverPicker(nb) },
     { label: 'Duplicate', icon: 'copy', fn: async () => { await duplicateNotebook(nb.id); renderLibrary(); } },
     { label: 'Export as PDF', icon: 'share', fn: () => exportNb(nb) },
+    '-',
     { label: 'Delete', icon: 'trash', danger: true, fn: async () => {
       if (await confirm(`Delete "${nb.title}"? This can't be undone.`)) { await deleteNotebook(nb.id); renderLibrary(); }
     } },
-  ]);
+  ], anchor);
 }
 
-function moveToFolder(nb, folders) {
+function moveToFolder(nb, folders, anchor) {
   actions('Move to…', [
     { label: 'No folder', fn: async () => { nb.folderId = null; await db.put('notebooks', nb); renderLibrary(); } },
     ...folders.map(f => ({ label: f.name, icon: 'folder', fn: async () => { nb.folderId = f.id; await db.put('notebooks', nb); renderLibrary(); } })),
@@ -116,7 +118,7 @@ function moveToFolder(nb, folders) {
       const f = { id: uid(), name, created: Date.now() };
       await db.put('folders', f); nb.folderId = f.id; await db.put('notebooks', nb); renderLibrary();
     } },
-  ]);
+  ], anchor);
 }
 
 function coverPicker(nb) {
@@ -205,8 +207,11 @@ async function settingsDialog() {
   try { const est = await navigator.storage.estimate(); usage = `Using ${(est.usage / 1048576).toFixed(1)} MB of storage on this device.`; } catch {}
   const backup = el('button', { class: 'btn' }, 'Back up all notebooks');
   const restore = el('button', { class: 'btn' }, 'Restore from backup');
+  const themes = themePicker(settings.theme || 'auto', id => { settings.theme = id; saveSettings(); applyTheme(id); });
   const m = custom([
     el('h3', {}, 'Settings'),
+    el('h4', {}, 'Theme'),
+    themes,
     el('h4', {}, 'Finger input'),
     finger,
     el('p', { class: 'small' }, 'Automatic: your finger draws until you use an Apple Pencil, then fingers scroll and only the Pencil writes (palm rejection).'),
@@ -217,6 +222,7 @@ async function settingsDialog() {
     el('h4', {}, 'Gestures'),
     el('p', { class: 'small' }, 'Pinch to zoom · two fingers to scroll · two-finger tap to undo · swipe left/right to change pages · draw and hold to snap shapes · while a recording plays, tap any ink to jump to that moment.'),
   ]);
+  m.box.classList.add('wide');
   backup.onclick = async () => {
     const pr = progress('Creating backup…');
     const blob = await exportBackup();
