@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Inkwell</title>
+  <meta name="description" content="Handwritten notes for iPad and Apple Pencil">
+  <meta name="theme-color" content="#f5f5f7">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Inkwell">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <!-- Library -->
+  <section id="library" class="view">
+    <header class="libbar">
+      <h1>Inkwell</h1>
+      <div class="searchbox"><span id="searchIcon"></span><input id="search" type="search" placeholder="Search notebooks" autocomplete="off"></div>
+      <select id="sortSel" aria-label="Sort">
+        <option value="recent">Recent</option>
+        <option value="name">Name</option>
+      </select>
+      <button id="importBtn" class="btn"></button>
+      <button id="newBtn" class="btn primary"></button>
+      <button id="settingsBtn" class="icon-btn" aria-label="Settings"></button>
+    </header>
+    <nav id="folderBar" class="folderbar"></nav>
+    <div id="installHint" class="install-hint" hidden>
+      For the best experience, tap the Share button in Safari, then <b>Add to Home Screen</b>. Inkwell will open full-screen and work offline.
+      <button class="chip">Got it</button>
+    </div>
+    <main id="grid" class="grid"></main>
+    <p id="emptyHint" class="empty" hidden>Create a notebook or import a PDF to start writing.</p>
+  </section>
+
+  <!-- Editor -->
+  <section id="editor" class="view" hidden>
+    <header class="ed-top">
+      <button id="edBack" class="icon-btn" aria-label="Back to library"></button>
+      <div id="edTitle" class="ed-title" role="button"></div>
+      <div id="tools" class="tools"></div>
+      <div class="ed-actions">
+        <button id="undoBtn" class="icon-btn" aria-label="Undo"></button>
+        <button id="redoBtn" class="icon-btn" aria-label="Redo"></button>
+        <button id="micBtn" class="icon-btn" aria-label="Record audio"></button>
+        <button id="edMore" class="icon-btn" aria-label="More"></button>
+      </div>
+    </header>
+    <div id="opts" class="ed-opts"></div>
+    <div class="ed-body">
+      <aside id="pagesPanel" class="pages-panel" hidden></aside>
+      <div id="stage" class="stage">
+        <div id="sheet" class="sheet">
+          <canvas id="bgC"></canvas>
+          <canvas id="inkC"></canvas>
+          <div id="textLayer" class="text-layer"></div>
+          <canvas id="liveC"></canvas>
+          <div id="selLayer" class="sel-layer"></div>
+        </div>
+        <div id="selMenu" class="sel-menu" hidden></div>
+      </div>
+    </div>
+    <div id="audioBar" class="audio-bar" hidden></div>
+    <footer class="ed-bottom">
+      <button id="pagesBtn" class="icon-btn" aria-label="Pages"></button>
+      <span class="grow"></span>
+      <button id="prevPage" class="icon-btn" aria-label="Previous page"></button>
+      <span id="pageLabel" class="page-label"></span>
+      <button id="nextPage" class="icon-btn" aria-label="Next page"></button>
+      <span class="grow"></span>
+      <button id="addPageBtn" class="icon-btn" aria-label="Add page"></button>
+    </footer>
+  </section>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

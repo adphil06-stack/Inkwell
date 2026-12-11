@@ -1,0 +1,19 @@
+{
+  "name": "inkwell-notes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Handwritten notes for iPad and Apple Pencil (GoodNotes/Notability-style)",
+  "scripts": {
+    "serve": "npx http-server docs -p 8080 -c-1",
+    "ios:add": "npx cap add ios",
+    "ios:sync": "npx cap sync ios",
+    "ios:open": "npx cap open ios"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/ios": "^7.0.0"
+  }
+}

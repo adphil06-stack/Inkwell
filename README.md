@@ -1,1 +1,71 @@
-# Inkwell
+# Inkwell — handwritten notes for iPad
+
+A GoodNotes / Notability-style note-taking app built for iPad and Apple Pencil. It runs as a web app you add to your Home Screen (full-screen, works offline, no App Store needed), and it's set up so it can be wrapped as a native iOS app later.
+
+**Open it on your iPad:** https://adphil06-stack.github.io/inkwell/
+
+## Install on iPad
+1. Open the link above in **Safari**.
+2. Tap the **Share** button → **Add to Home Screen** → **Add**.
+3. Open **Inkwell** from the Home Screen. It launches full-screen and works offline.
+
+## Features
+| | |
+|---|---|
+| **Apple Pencil** | Pressure-sensitive ink on Pencil 1/2/Pro; speed-based line weight on the USB-C Pencil (which has no pressure). Palm rejection: once you use the Pencil, fingers scroll instead of draw. |
+| **Pens** | Ballpoint, fountain and brush styles, 7 colors plus a custom picker, 3 thicknesses |
+| **Highlighter** | Translucent, doesn't cover the ink underneath |
+| **Eraser** | Stroke eraser in 3 sizes |
+| **Shapes** | Shape tool, or *draw and hold* with the pen to snap to a perfect line, circle, rectangle or triangle |
+| **Lasso** | Select ink, text and images; move, resize, recolor, duplicate, copy/paste between pages, delete |
+| **Text boxes** | Type with the keyboard; move and resize them |
+| **Images** | Insert photos from your library or Files |
+| **Paper** | Blank, college ruled, narrow ruled, grid, dotted, Cornell notes, music staff — white, cream, gray or dark |
+| **PDFs** | Import PDFs (lecture slides, worksheets) and write on them; export any notebook as a PDF through the share sheet |
+| **Audio** | Record a lecture while you write. On playback, ink appears in sync with the audio, and tapping any ink jumps to that moment (like Notability) |
+| **Organize** | Notebooks with covers, folders, search, sort by recent or name, page thumbnails, reorder/duplicate/delete pages |
+| **Gestures** | Pinch to zoom, two fingers to scroll, **two-finger tap to undo**, swipe to change pages |
+| **Backup** | One-file backup and restore of every notebook (save it to iCloud Drive) |
+
+## Your data
+Notes are stored on the iPad in the app's local storage (IndexedDB). Nothing is uploaded anywhere. Use **Settings → Back up all notebooks** now and then. If the Home Screen app is deleted, its data is deleted too.
+
+## Project layout
+```
+docs/                 The app (served by GitHub Pages)
+  index.html
+  css/app.css
+  js/app.js           Startup, install hint, service worker
+  js/library.js       Notebook grid, folders, search, settings, backup
+  js/editor.js        Canvas editor: Pencil input, gestures, tools, selection, pages, audio replay
+  js/ink.js           Paper templates, stroke rendering, hit testing, shape recognition
+  js/export.js        PDF import (pdf.js) and PDF export (jsPDF)
+  js/db.js            IndexedDB storage, backup/restore
+  js/audio.js         Audio recording
+  js/ui.js            Icons, dialogs, toasts
+  sw.js               Offline cache
+  vendor/             perfect-freehand, pdf.js, jsPDF (bundled for offline use)
+capacitor.config.json Native iOS wrapper config
+```
+No build step. Edit the files in `docs/` and push. GitHub Pages updates in about a minute. After an update, close and reopen the app on the iPad (twice if needed) so it picks up the new version, and bump `VERSION` in `docs/sw.js` when you change files.
+
+## Run locally
+```
+npx http-server docs -p 8080
+```
+Then open http://localhost:8080.
+
+## Making it a real App Store app (later)
+The app is ready to wrap with [Capacitor](https://capacitorjs.com/). Building an iOS app needs **Xcode, which only runs on a Mac** (or a cloud Mac service such as Codemagic or a GitHub Actions macOS runner), plus an Apple Developer account ($99/year) to install it outside development or publish it.
+```
+npm install
+npx cap add ios
+npx cap sync ios
+npx cap open ios     # opens Xcode; pick your team, then Run on your iPad
+```
+Add `NSMicrophoneUsageDescription` and `NSPhotoLibraryUsageDescription` to `ios/App/App/Info.plist` for audio recording and photo insertion.
+
+## Credits
+- [perfect-freehand](https://github.com/steveruizok/perfect-freehand) (MIT) — pressure-sensitive stroke shapes
+- [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0) — PDF import
+- [jsPDF](https://github.com/parallax/jsPDF) (MIT) — PDF export

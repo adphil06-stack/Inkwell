@@ -1,0 +1,6 @@
+{
+  "appId": "com.adphil06.inkwell",
+  "appName": "Inkwell",
+  "webDir": "docs",
+  "ios": { "contentInset": "never", "backgroundColor": "#f5f5f7" }
+}
