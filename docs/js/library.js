@@ -207,7 +207,7 @@ async function settingsDialog() {
   try { const est = await navigator.storage.estimate(); usage = `Using ${(est.usage / 1048576).toFixed(1)} MB of storage on this device.`; } catch {}
   const backup = el('button', { class: 'btn' }, 'Back up all notebooks');
   const restore = el('button', { class: 'btn' }, 'Restore from backup');
-  const themes = themePicker(settings.theme || 'auto', id => { settings.theme = id; saveSettings(); applyTheme(id); });
+  const themes = themePicker(settings.theme || 'paper', id => { settings.theme = id; saveSettings(); applyTheme(id); });
   const m = custom([
     el('h3', {}, 'Settings'),
     el('h4', {}, 'Theme'),

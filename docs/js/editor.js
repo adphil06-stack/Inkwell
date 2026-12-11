@@ -13,6 +13,7 @@ import { $, $$, el, icons, toast, actions, prompt, confirm, custom, progress, pi
 // ---------- Settings ----------
 const SETTINGS_KEY = 'inkwell.settings';
 const DEFAULTS = {
+  theme: 'paper',
   finger: 'auto',          // auto | draw | scroll
   penSeen: false,
   holdToShape: true,
@@ -1051,7 +1052,7 @@ function moreMenu(anchor) {
     { label: 'Export this page as image', icon: 'image', fn: exportPageImage },
     '-',
     { label: 'Theme…', icon: 'palette', fn: () => {
-      const m = custom([el('h3', {}, 'Theme'), themePicker(settings.theme || 'auto', id => { settings.theme = id; saveSettings(); applyTheme(id); })]);
+      const m = custom([el('h3', {}, 'Theme'), themePicker(settings.theme || 'paper', id => { settings.theme = id; saveSettings(); applyTheme(id); })]);
       m.box.classList.add('wide');
     } },
     { label: 'Rename notebook', icon: 'rename', fn: rename },
