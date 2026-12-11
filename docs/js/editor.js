@@ -6,6 +6,7 @@ import {
 } from './ink.js';
 import { renderPageCanvas, bgURL, exportPDF, shareOrDownload } from './export.js';
 import { Recorder, fmtTime } from './audio.js';
+import { importFile, IMPORT_ACCEPT } from './slides.js';
 import { $, $$, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile } from './ui.js';
 
 // ---------- Settings ----------
@@ -1006,6 +1007,7 @@ function moreMenu() {
   actions(S.nb.title, [
     { label: 'Paper & template…', icon: 'paper', fn: () => paperDialog(applyPaper, S.page) },
     { label: 'Add page after this one', icon: 'plus', fn: () => addPage() },
+    { label: 'Insert PDF, slides or images…', icon: 'share', fn: insertFromFile },
     clipboard && { label: 'Paste', icon: 'copy', fn: paste },
     { label: 'Recordings…', icon: 'mic', fn: showRecordings },
     { label: 'Export notebook as PDF', icon: 'share', fn: exportNotebook },
@@ -1016,6 +1018,32 @@ function moreMenu() {
       pushUndo(); S.page.strokes = []; S.page.texts = []; S.page.images = []; clearSelection(); renderInk(); renderTexts(); changed();
     } },
   ]);
+}
+
+async function insertFromFile() {
+  const files = await pickFile(IMPORT_ACCEPT, true);
+  if (!files || !files.length) return;
+  await flush();
+  const pr = progress('Opening file…');
+  let at = S.idx, added = 0;
+  for (const file of files) {
+    try {
+      const { pages } = await importFile(file, (i, n, msg) => pr.set(msg || `${file.name}: page ${i} of ${n}…`));
+      for (const p of pages) {
+        p.notebookId = S.nb.id;
+        await db.put('pages', p);
+        S.cache.set(p.id, p);
+        S.nb.pageIds.splice(++at, 0, p.id);
+        added++;
+      }
+    } catch (e) { toast(e.message, 6000); }
+  }
+  pr.close();
+  if (!added) return;
+  await saveNotebook();
+  await gotoPage(S.idx + 1);
+  if (!R.pagesPanel.hidden) buildPagesPanel();
+  toast(`Added ${added} page${added === 1 ? '' : 's'}`);
 }
 
 async function exportNotebook() {

@@ -21,7 +21,7 @@ A GoodNotes / Notability-style note-taking app built for iPad and Apple Pencil. 
 | **Text boxes** | Type with the keyboard; move and resize them |
 | **Images** | Insert photos from your library or Files |
 | **Paper** | Blank, college ruled, narrow ruled, lined with no margin, grid, dotted, Cornell notes, music staff — white, cream, gray or dark |
-| **PDFs** | Import PDFs (lecture slides, worksheets) and write on them; export any notebook as a PDF through the share sheet |
+| **Import** | PDFs, PowerPoint slideshows (.pptx) and images become pages you can write on, as a new notebook or inserted into an open one. Export any notebook as a PDF through the share sheet. Keynote, old .ppt and Google Slides: export as PDF or .pptx first. |
 | **Audio** | Record a lecture while you write. On playback, ink appears in sync with the audio, and tapping any ink jumps to that moment (like Notability) |
 | **Organize** | Notebooks with covers, folders, search, sort by recent or name, page thumbnails, reorder/duplicate/delete pages |
 | **Gestures** | Pinch to zoom to any level (it stays where you leave it), two fingers to scroll, **two-finger tap to undo**, swipe to change pages |
@@ -40,6 +40,7 @@ docs/                 The app (served by GitHub Pages)
   js/editor.js        Canvas editor: Pencil input, gestures, tools, selection, pages, audio replay
   js/ink.js           Paper templates, stroke rendering, hit testing, shape recognition
   js/export.js        PDF import (pdf.js) and PDF export (jsPDF)
+  js/slides.js        PowerPoint (.pptx) and image import
   js/db.js            IndexedDB storage, backup/restore
   js/audio.js         Audio recording
   js/ui.js            Icons, dialogs, toasts
@@ -69,3 +70,5 @@ Add `NSMicrophoneUsageDescription` and `NSPhotoLibraryUsageDescription` to `ios/
 - [perfect-freehand](https://github.com/steveruizok/perfect-freehand) (MIT) — pressure-sensitive stroke shapes
 - [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0) — PDF import
 - [jsPDF](https://github.com/parallax/jsPDF) (MIT) — PDF export
+- [pptx-preview](https://www.npmjs.com/package/pptx-preview) (ISC) — PowerPoint rendering
+- [html2canvas-pro](https://github.com/yorickshan/html2canvas-pro) (MIT) — turning rendered slides into images

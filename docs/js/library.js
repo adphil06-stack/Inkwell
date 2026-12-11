@@ -1,7 +1,8 @@
 // Library: notebooks grid, folders, search, new notebook, PDF import, settings, backup.
 import { db, uid, createNotebook, deleteNotebook, duplicateNotebook, exportBackup, importBackup } from './db.js';
 import { drawTemplate, TEMPLATES, PAPER_COLORS } from './ink.js';
-import { importPDF, exportPDF, shareOrDownload } from './export.js';
+import { exportPDF, shareOrDownload } from './export.js';
+import { importFile, IMPORT_ACCEPT } from './slides.js';
 import { openEditor, settings, saveSettings } from './editor.js';
 import { $, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile } from './ui.js';
 
@@ -168,25 +169,25 @@ function newNotebookDialog() {
   };
 }
 
-async function importPdfFlow() {
-  const files = await pickFile('application/pdf', true);
+async function importFlow() {
+  const files = await pickFile(IMPORT_ACCEPT, true);
   if (!files || !files.length) return;
-  const pr = progress('Opening PDF…');
-  let last = null;
-  try {
-    for (const file of files) {
-      const pages = await importPDF(file, (i, n) => pr.set(`${file.name}: page ${i} of ${n}…`));
+  const pr = progress('Opening file…');
+  let last = null, made = 0;
+  const errors = [];
+  for (const file of files) {
+    try {
+      const { pages, title } = await importFile(file, (i, n, msg) => pr.set(msg || `${file.name}: page ${i} of ${n}…`));
       last = await createNotebook({
-        title: file.name.replace(/\.pdf$/i, ''), cover: COVERS[Math.floor(Math.random() * COVERS.length)],
+        title, cover: COVERS[Math.floor(Math.random() * COVERS.length)],
         template: 'blank', paperColor: 'white', folderId: state.folder === 'all' ? null : state.folder, pages,
       });
-    }
-    pr.close();
-    if (files.length === 1) open(last.id); else renderLibrary();
-  } catch (e) {
-    pr.close();
-    toast('Could not import PDF: ' + e.message, 4000);
+      made++;
+    } catch (e) { errors.push(e.message); }
   }
+  pr.close();
+  if (errors.length) toast(errors.join(' '), 6000);
+  if (made === 1 && files.length === 1) open(last.id); else renderLibrary();
 }
 
 async function settingsDialog() {
@@ -233,8 +234,9 @@ async function settingsDialog() {
 export function bindLibrary() {
   $('#newBtn').innerHTML = icons.plus + '<span>New</span>';
   $('#newBtn').onclick = newNotebookDialog;
-  $('#importBtn').innerHTML = icons.share + '<span>Import PDF</span>';
-  $('#importBtn').onclick = importPdfFlow;
+  $('#importBtn').innerHTML = icons.share + '<span>Import</span>';
+  $('#importBtn').title = 'Import PDF, PowerPoint or images';
+  $('#importBtn').onclick = importFlow;
   $('#settingsBtn').innerHTML = icons.gear;
   $('#settingsBtn').onclick = settingsDialog;
   $('#searchIcon').innerHTML = icons.search;

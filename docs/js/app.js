@@ -15,7 +15,13 @@ async function main() {
   }
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('./sw.js').then(reg => reg.update()).catch(() => {});
+    // A new version finished installing: reload to use it (never mid-note — wait until back in the library).
+    let pending = false;
+    const reloadIfIdle = () => { if (pending && !document.getElementById('library').hidden) location.reload(); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) { pending = true; reloadIfIdle(); } });
+    new MutationObserver(reloadIfIdle).observe(document.getElementById('library'), { attributes: true, attributeFilter: ['hidden'] });
   }
 }
 
