@@ -2,7 +2,7 @@
 
 A GoodNotes / Notability-style note-taking app built for iPad and Apple Pencil. It runs as a web app you add to your Home Screen (full-screen, works offline, no App Store needed), and it's set up so it can be wrapped as a native iOS app later.
 
-**Open it on your iPad:** https://adphil06-stack.github.io/inkwell/
+**Open it on your iPad:** https://adphil06-stack.github.io/Inkwell/
 
 ## Install on iPad
 1. Open the link above in **Safari**.
