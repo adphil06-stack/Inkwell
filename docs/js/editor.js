@@ -68,7 +68,9 @@ export async function openEditor(nbId, onExit) {
   R.view.hidden = false;
   document.getElementById('library').hidden = true;
   setTool(settings.tool || 'pen');
-  await gotoPage(0, true);
+  let startIdx = 0;
+  try { startIdx = JSON.parse(localStorage.getItem('inkwell.view.' + nb.id)).idx || 0; } catch {}
+  await gotoPage(Math.min(startIdx, nb.pageIds.length - 1), true);
 }
 
 async function closeEditor() {
@@ -107,8 +109,9 @@ async function gotoPage(i, refit = false) {
   S.page = await getPage(i);
   if (!S.hist.has(S.page.id)) S.hist.set(S.page.id, { undo: [], redo: [] });
   S.h = S.hist.get(S.page.id);
-  if (refit || !prev || prev.width !== S.page.width || prev.height !== S.page.height) fitWidth();
-  else { S.view.ty = Math.min(12, S.view.ty); clampView(); applyView(); }
+  if (refit && !restoreView()) fitWidth();
+  else if (!refit) { S.view.ty = Math.min(12, S.view.ty); clampView(); applyView(); }
+  if (!refit) rememberView();
   layoutCanvases(true);
   renderTexts();
   updateChrome();
@@ -198,6 +201,26 @@ function redo() { if (!S.h.redo.length) return; S.h.undo.push(snapshot()); resto
 
 // ---------- View / canvas layout ----------
 function stageRect() { return R.stage.getBoundingClientRect(); }
+
+// The zoom you leave a notebook at is kept: across pages, and when you close and reopen it.
+const viewKey = () => 'inkwell.view.' + S.nb.id;
+function rememberView() {
+  clearTimeout(S.viewTimer);
+  S.viewTimer = setTimeout(() => {
+    if (!S) return;
+    try { localStorage.setItem(viewKey(), JSON.stringify({ ...S.view, idx: S.idx })); } catch {}
+  }, 300);
+}
+function restoreView() {
+  try {
+    const v = JSON.parse(localStorage.getItem(viewKey()));
+    if (!v || !(v.s > 0)) return false;
+    S.fit = Math.min((stageRect().width - 24) / S.page.width, 2);
+    S.view = { s: v.s, tx: v.tx, ty: v.ty };
+    clampView(); applyView();
+    return true;
+  } catch { return false; }
+}
 
 function fitWidth() {
   const r = stageRect();
@@ -534,6 +557,7 @@ function endPinch() {
   applyView();
   layoutCanvases();
   positionSelMenu();
+  rememberView();
 }
 function startPan(e) {
   S.mode = 'pan';
@@ -542,6 +566,7 @@ function startPan(e) {
 function endPan(e) {
   const dx = e.clientX - S.pan.x0, dy = e.clientY - S.pan.y0;
   S.mode = null;
+  rememberView();
   // Swipe left/right at normal zoom flips pages
   if (S.view.s <= S.fit * 1.05 && Math.abs(dx) > 110 && Math.abs(dx) > Math.abs(dy) * 2 && performance.now() - S.pan.t0 < 600) {
     gotoPage(S.idx + (dx < 0 ? 1 : -1));
@@ -1005,6 +1030,7 @@ async function applyPaper(template, paperColor, all) {
 
 function moreMenu() {
   actions(S.nb.title, [
+    { label: 'Fit page to screen', icon: 'pages', fn: () => { fitWidth(); layoutCanvases(); rememberView(); } },
     { label: 'Paper & template…', icon: 'paper', fn: () => paperDialog(applyPaper, S.page) },
     { label: 'Add page after this one', icon: 'plus', fn: () => addPage() },
     { label: 'Insert PDF, slides or images…', icon: 'share', fn: insertFromFile },
@@ -1111,7 +1137,7 @@ function bindUI() {
       S.view = { s, tx: e.clientX - r.left - px * s, ty: e.clientY - r.top - py * s };
     } else { S.view.tx -= e.deltaX; S.view.ty -= e.deltaY; }
     clampView(); applyView();
-    clearTimeout(S.wheelT); S.wheelT = setTimeout(() => layoutCanvases(), 200);
+    clearTimeout(S.wheelT); S.wheelT = setTimeout(() => { layoutCanvases(); rememberView(); }, 200);
   }, { passive: false });
 
   // Refit when the iPad rotates or the pages panel opens/closes.
