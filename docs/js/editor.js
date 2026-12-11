@@ -107,7 +107,7 @@ async function gotoPage(i, refit = false) {
   if (!S.hist.has(S.page.id)) S.hist.set(S.page.id, { undo: [], redo: [] });
   S.h = S.hist.get(S.page.id);
   if (refit || !prev || prev.width !== S.page.width || prev.height !== S.page.height) fitWidth();
-  else { S.view.ty = 12; clampView(); applyView(); }
+  else { S.view.ty = Math.min(12, S.view.ty); clampView(); applyView(); }
   layoutCanvases(true);
   renderTexts();
   updateChrome();
@@ -208,9 +208,10 @@ function fitWidth() {
 }
 
 function clampView() {
-  const r = stageRect(), v = S.view, W = S.page.width * v.s, H = S.page.height * v.s;
-  v.tx = W <= r.width ? (r.width - W) / 2 : Math.min(40, Math.max(r.width - W - 40, v.tx));
-  v.ty = H <= r.height ? Math.max(12, Math.min(v.ty, r.height - H - 12)) : Math.min(60, Math.max(r.height - H - 60, v.ty));
+  // Free positioning: only stop the page from being lost entirely off-screen.
+  const r = stageRect(), v = S.view, W = S.page.width * v.s, H = S.page.height * v.s, keep = 80;
+  v.tx = Math.min(r.width - keep, Math.max(keep - W, v.tx));
+  v.ty = Math.min(r.height - keep, Math.max(keep - H, v.ty));
 }
 
 function applyView() {
@@ -222,7 +223,7 @@ function applyView() {
 
 function targetRes() {
   const W = S.page.width, H = S.page.height;
-  const maxR = Math.min(2.2, Math.sqrt(9.5e6 / (W * H)));
+  const maxR = Math.min(3, Math.sqrt(12e6 / (W * H)));
   return Math.max(0.5, Math.min(maxR, S.view.s * (window.devicePixelRatio || 1)));
 }
 
@@ -518,7 +519,7 @@ function updatePinch() {
   const P = S.pinch, r = S.rect;
   const d = Math.hypot(a.x - b.x, a.y - b.y), m = [(a.x + b.x) / 2, (a.y + b.y) / 2];
   if (Math.abs(d - P.d0) > 12 || Math.hypot(m[0] - P.m0[0], m[1] - P.m0[1]) > 12) P.moved = true;
-  const s = Math.max(S.fit * 0.5, Math.min(S.fit * 6, P.s0 * d / P.d0));
+  const s = Math.max(S.fit * 0.25, Math.min(S.fit * 8, P.s0 * d / P.d0));
   const px = (P.m0[0] - r.left - P.tx0) / P.s0, py = (P.m0[1] - r.top - P.ty0) / P.s0;
   S.view = { s, tx: m[0] - r.left - px * s, ty: m[1] - r.top - py * s };
   applyView();
@@ -527,11 +528,9 @@ function endPinch() {
   const P = S.pinch;
   S.mode = null;
   if (P && !P.moved && performance.now() - P.t0 < 320) { undo(); toast('Undo'); }
-  if (S.view.s < S.fit * 0.98) { const ty = S.view.ty; fitWidth(); S.view.ty = ty; }
+  // Keep whatever zoom the user pinched to — no snapping back to a preset.
   clampView();
-  R.sheet.classList.add('animate');
   applyView();
-  setTimeout(() => R.sheet.classList.remove('animate'), 220);
   layoutCanvases();
   positionSelMenu();
 }
@@ -1080,7 +1079,7 @@ function bindUI() {
     const r = stageRect();
     if (e.ctrlKey || e.metaKey) {
       const px = (e.clientX - r.left - S.view.tx) / S.view.s, py = (e.clientY - r.top - S.view.ty) / S.view.s;
-      const s = Math.max(S.fit * 0.5, Math.min(S.fit * 6, S.view.s * Math.exp(-e.deltaY * 0.01)));
+      const s = Math.max(S.fit * 0.25, Math.min(S.fit * 8, S.view.s * Math.exp(-e.deltaY * 0.01)));
       S.view = { s, tx: e.clientX - r.left - px * s, ty: e.clientY - r.top - py * s };
     } else { S.view.tx -= e.deltaX; S.view.ty -= e.deltaY; }
     clampView(); applyView();
@@ -1093,8 +1092,8 @@ function bindUI() {
     const w = R.stage.clientWidth;
     if (!S || !S.page || !w || Math.abs(w - lastW) < 2) return;
     lastW = w;
-    const ty = S.view.ty;
-    fitWidth(); S.view.ty = ty; clampView(); applyView(); layoutCanvases(true);
+    S.fit = Math.min((w - 24) / S.page.width, 2); // reference for zoom limits only
+    clampView(); applyView(); layoutCanvases(true);
   }).observe(R.stage);
   document.addEventListener('keydown', e => {
     if (!S || R.view.hidden) return;

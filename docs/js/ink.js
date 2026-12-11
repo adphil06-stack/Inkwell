@@ -12,6 +12,7 @@ export const TEMPLATES = [
   { id: 'blank', name: 'Blank' },
   { id: 'lined', name: 'College ruled' },
   { id: 'narrow', name: 'Narrow ruled' },
+  { id: 'linedfull', name: 'Lined, no margin' },
   { id: 'grid', name: 'Grid' },
   { id: 'dotted', name: 'Dotted' },
   { id: 'cornell', name: 'Cornell notes' },
@@ -41,6 +42,9 @@ export function drawTemplate(ctx, page) {
       ctx.strokeStyle = c.strong; vline(150);
       break;
     }
+    case 'linedfull':
+      for (let y = 60; y < H; y += 44) hline(y);
+      break;
     case 'grid':
       for (let y = 40; y < H; y += 40) hline(y);
       for (let x = 40; x < W; x += 40) vline(x);

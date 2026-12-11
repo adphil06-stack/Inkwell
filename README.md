@@ -20,11 +20,11 @@ A GoodNotes / Notability-style note-taking app built for iPad and Apple Pencil. 
 | **Lasso** | Select ink, text and images; move, resize, recolor, duplicate, copy/paste between pages, delete |
 | **Text boxes** | Type with the keyboard; move and resize them |
 | **Images** | Insert photos from your library or Files |
-| **Paper** | Blank, college ruled, narrow ruled, grid, dotted, Cornell notes, music staff — white, cream, gray or dark |
+| **Paper** | Blank, college ruled, narrow ruled, lined with no margin, grid, dotted, Cornell notes, music staff — white, cream, gray or dark |
 | **PDFs** | Import PDFs (lecture slides, worksheets) and write on them; export any notebook as a PDF through the share sheet |
 | **Audio** | Record a lecture while you write. On playback, ink appears in sync with the audio, and tapping any ink jumps to that moment (like Notability) |
 | **Organize** | Notebooks with covers, folders, search, sort by recent or name, page thumbnails, reorder/duplicate/delete pages |
-| **Gestures** | Pinch to zoom, two fingers to scroll, **two-finger tap to undo**, swipe to change pages |
+| **Gestures** | Pinch to zoom to any level (it stays where you leave it), two fingers to scroll, **two-finger tap to undo**, swipe to change pages |
 | **Backup** | One-file backup and restore of every notebook (save it to iCloud Drive) |
 
 ## Your data
