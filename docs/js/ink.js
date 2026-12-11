@@ -23,6 +23,7 @@ const PEN_STYLES = {
   ballpoint: { thinning: 0.2, smoothing: 0.55, streamline: 0.45 },
   fountain:  { thinning: 0.65, smoothing: 0.6, streamline: 0.5 },
   brush:     { thinning: 0.85, smoothing: 0.7, streamline: 0.55, start: { taper: 20 }, end: { taper: 30 } },
+  pencil:    { thinning: 0.3, smoothing: 0.5, streamline: 0.4 }, // used only for crisp/outline fallbacks
 };
 
 export function drawTemplate(ctx, page) {
@@ -67,9 +68,117 @@ export function drawTemplate(ctx, page) {
   }
 }
 
+// Points are [x, y, pressure, tilt?, azimuth?]. tilt is 0 (upright) … 1 (Pencil lying on its side).
 export function strokeOutline(stroke) {
   const style = PEN_STYLES[stroke.style] || PEN_STYLES.ballpoint;
-  return getStroke(stroke.points, { size: stroke.size, ...style, simulatePressure: !stroke.pressure, last: true });
+  let pts = stroke.points;
+  // Brush: tilting the Pencil spreads the bristles, so the line gets wider.
+  if (stroke.style === 'brush' && stroke.pressure) pts = pts.map(q => [q[0], q[1], Math.min(1, q[2] + 0.55 * (q[3] || 0))]);
+  return getStroke(pts, { size: stroke.size, ...style, simulatePressure: !stroke.pressure, last: true });
+}
+
+// ---- Pencil style: pressure sets darkness, tilt shades wide and light like a real pencil on its side ----
+// Soft overlapping marks build up density the way graphite does; a grain texture gives the paper "tooth".
+const grainCache = new Map();
+function grainPattern(ctx, color) {
+  let pat = grainCache.get(color);
+  if (pat) return pat;
+  const c = document.createElement('canvas');
+  c.width = c.height = 96;
+  const g = c.getContext('2d');
+  const img = g.createImageData(96, 96);
+  const [r, gr, b] = hexRGB(color);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = rnd();
+    img.data[i] = r; img.data[i + 1] = gr; img.data[i + 2] = b;
+    img.data[i + 3] = n < 0.18 ? 40 : Math.round(150 + 105 * n);   // speckled graphite
+  }
+  g.putImageData(img, 0, 0);
+  pat = ctx.createPattern(c, 'repeat');
+  grainCache.set(color, pat);
+  return pat;
+}
+function hexRGB(hex) {
+  const h = hex.replace('#', '');
+  const v = parseInt(h.length === 3 ? h.replace(/./g, m => m + m) : h, 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+function pencilMark(stroke, p, t) {
+  const pr = stroke.pressure ? p : 0.55;
+  const w = stroke.size * (0.5 + 0.7 * pr) * (1 + 3.4 * t);   // wider when tilted
+  const a = (0.25 + 0.75 * pr) * (1 - 0.72 * t);               // lighter when tilted
+  return [w, a];
+}
+
+// Walk the stroke at small spacing, calling fn(x, y, width, opacity, tilt, azimuth).
+function walkPencil(stroke, fn) {
+  const pts = stroke.points;
+  if (!pts.length) return;
+  let [px, py, pp, pt = 0, pa = 0] = pts[0];
+  let [w, a] = pencilMark(stroke, pp, pt);
+  fn(px, py, w, a, pt, pa);
+  for (let i = 1; i < pts.length; i++) {
+    const [x, y, p, t = 0, az = 0] = pts[i];
+    const d = Math.hypot(x - px, y - py);
+    const n = Math.max(1, Math.ceil(d / Math.max(0.5, w * 0.22)));
+    for (let k = 1; k <= n; k++) {
+      const f = k / n, pk = pp + (p - pp) * f, tk = pt + (t - pt) * f;
+      [w, a] = pencilMark(stroke, pk, tk);
+      fn(px + (x - px) * f, py + (y - py) * f, w, a, tk, pa + (az - pa) * f);
+    }
+    [px, py, pp, pt, pa] = [x, y, p, t, az];
+  }
+}
+
+function paintPencil(ctx, stroke) {
+  ctx.fillStyle = grainPattern(ctx, stroke.color);
+  // Each mark overlaps ~4 neighbours, so give it the opacity that builds up to the target after overlap.
+  walkPencil(stroke, (x, y, w, a, t, az) => {
+    ctx.globalAlpha = 1 - Math.pow(1 - Math.min(0.97, a), 1 / 4);
+    ctx.beginPath();
+    ctx.ellipse(x, y, w / 2, (w / 2) * (1 - 0.55 * t), az, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+// Pencil strokes are made of many small marks, so each finished stroke is painted once into its own small
+// image (per zoom level) and reused. Redraws after erasing, undo or page turns stay fast.
+const pencilCache = new WeakMap();
+function drawPencil(ctx, stroke, alpha) {
+  const m = ctx.getTransform();
+  const scale = Math.round(Math.hypot(m.a, m.b) * 100) / 100 || 1;
+  // The stroke being drawn right now changes every frame: paint it directly.
+  if (!stroke.bbox) { ctx.save(); ctx.globalAlpha = alpha; paintPencil(ctx, stroke); ctx.restore(); return; }
+  let byScale = pencilCache.get(stroke);
+  if (!byScale) { byScale = new Map(); pencilCache.set(stroke, byScale); }
+  let entry = byScale.get(scale);
+  if (!entry) {
+    const reach = (stroke.reach || strokeReach(stroke)) / 2 + 2;
+    const [a, b, c, d] = computeBBox(stroke.points);
+    const x0 = a - reach, y0 = b - reach, w = c - a + reach * 2, h = d - b + reach * 2;
+    const cw = Math.ceil(w * scale), ch = Math.ceil(h * scale);
+    if (cw * ch > 9e6 || cw < 1 || ch < 1) { ctx.save(); ctx.globalAlpha = alpha; paintPencil(ctx, stroke); ctx.restore(); return; }
+    const off = document.createElement('canvas');
+    off.width = cw; off.height = ch;
+    const octx = off.getContext('2d');
+    octx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
+    paintPencil(octx, stroke);
+    entry = { canvas: off, x0, y0, w: cw / scale, h: ch / scale };
+    if (byScale.size >= 2) byScale.delete(byScale.keys().next().value); // keep the screen + one other size (thumbnails/export)
+    byScale.set(scale, entry);
+  }
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(entry.canvas, entry.x0, entry.y0, entry.w, entry.h);
+}
+
+// Widest mark a stroke can make (for erasing and selecting tilted shading).
+export function strokeReach(stroke) {
+  if (stroke.style === 'pencil' && !stroke.crisp) { let m = 0; walkPencil(stroke, (x, y, w) => { if (w > m) m = w; }); return m; }
+  if (stroke.style === 'brush') return stroke.size * 1.6;
+  return stroke.size;
 }
 
 function outlineToPath(outline) {
@@ -109,6 +218,8 @@ export function drawStroke(ctx, stroke, alpha = 1) {
     ctx.lineWidth = stroke.size;
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.stroke(stroke.crisp ? straightPath(stroke.points) : polylinePath(stroke.points));
+  } else if (stroke.style === 'pencil' && !stroke.crisp) {
+    drawPencil(ctx, stroke, alpha);
   } else if (stroke.crisp) {
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = stroke.color;
@@ -125,7 +236,7 @@ export function drawStroke(ctx, stroke, alpha = 1) {
   ctx.restore();
 }
 
-export function invalidateStroke(stroke) { pathCache.delete(stroke); }
+export function invalidateStroke(stroke) { pathCache.delete(stroke); pencilCache.delete(stroke); }
 
 function straightPath(points) {
   const p = new Path2D();
@@ -196,7 +307,7 @@ function distToSeg(px, py, ax, ay, bx, by) {
 }
 
 export function strokeHit(stroke, x, y, r) {
-  const rr = r + stroke.size / 2;
+  const rr = r + (stroke.reach || stroke.size) / 2;
   const [a, b, c, d] = stroke.bbox || computeBBox(stroke.points);
   if (x < a - rr || x > c + rr || y < b - rr || y > d + rr) return false;
   const p = stroke.points;

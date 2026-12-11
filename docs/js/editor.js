@@ -1,7 +1,7 @@
 // Notebook editor: Apple Pencil input, gestures, tools, selection, pages and audio replay.
 import { db, uid, newPage } from './db.js';
 import {
-  drawTemplate, drawContent, drawStroke, invalidateStroke, strokeHit, strokeInLasso,
+  drawTemplate, drawContent, drawStroke, invalidateStroke, strokeHit, strokeInLasso, strokeReach,
   pointInPolygon, computeBBox, recognizeShape, loadImage, TEMPLATES, PAPER_COLORS,
 } from './ink.js';
 import { renderPageCanvas, bgURL, exportPDF, shareOrDownload } from './export.js';
@@ -17,6 +17,8 @@ const DEFAULTS = {
   finger: 'auto',          // auto | draw | scroll
   penSeen: false,
   holdToShape: true,
+  pressure: true,          // Apple Pencil pressure changes line weight
+  tilt: true,              // tilting the Pencil shades (Pencil style) / widens (Brush)
   tool: 'pen',
   tools: {
     pen: { color: '#1d1d1f', size: 5, style: 'ballpoint' },
@@ -346,10 +348,19 @@ function onDown(e) {
     if (S.tool === 'text') return; // tapping away just finishes editing
   }
   S.rect = stageRect();
+
+  // ---- Palm rejection ----
+  // Once an Apple Pencil has been used, ignore touches that look like a resting hand: a large contact area,
+  // or anything that lands while the Pencil is writing or just after it lifts.
+  if (e.pointerType === 'touch' && settings.penSeen && (isPalm(e) || penActive(450))) return;
+  if (e.pointerType === 'pen') {
+    S.lastPen = performance.now();
+    if (!settings.penSeen) { settings.penSeen = true; saveSettings(); }
+    rejectHandTouches();
+  }
+
   S.pointers.set(e.pointerId, { type: e.pointerType, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now() });
   try { R.stage.setPointerCapture(e.pointerId); } catch {}
-
-  if (e.pointerType === 'pen' && !settings.penSeen) { settings.penSeen = true; saveSettings(); }
 
   if (e.pointerType === 'touch') {
     const touches = touchList();
@@ -368,7 +379,48 @@ function onDown(e) {
   beginTool(e);
 }
 
-function pressureOf(e) { return e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5; }
+const isPalm = e => (e.width || 0) > 46 || (e.height || 0) > 46;
+const penActive = (ms = 450) => S.drawType === 'pen' || performance.now() - (S.lastPen || -1e9) < ms;
+
+// The Pencil just touched down: any finger/hand contact already on the screen was the palm.
+// Undo whatever it did (scroll/zoom/stroke) and stop listening to it.
+function rejectHandTouches() {
+  if (S.mode === 'pan' && S.pan) { S.view.tx = S.pan.tx0; S.view.ty = S.pan.ty0; applyView(); S.mode = null; S.pan = null; }
+  if (S.mode === 'pinch' && S.pinch) { S.view = { s: S.pinch.s0, tx: S.pinch.tx0, ty: S.pinch.ty0 }; applyView(); layoutCanvases(); S.mode = null; S.pinch = null; }
+  if (S.drawPointer != null && S.drawType === 'touch') cancelAction();
+  for (const [id, p] of S.pointers) if (p.type === 'touch') S.pointers.delete(id);
+}
+
+// Apple Pencil pressure, eased so light writing still registers. Non-Pencil input gets a neutral 0.5.
+function pressureOf(e) {
+  if (e.pointerType !== 'pen' || !settings.pressure || !(e.pressure > 0)) return 0.5;
+  return Math.min(1, Math.pow(e.pressure, 0.7) * 1.05);
+}
+// A pressure that is exactly 0.5 (or 0) is what browsers report when the stylus has no pressure sensor.
+const realPressure = e => e.pointerType === 'pen' && e.pressure > 0 && e.pressure !== 0.5;
+
+// Pencil tilt as 0 (upright) … 1 (lying flat), plus azimuth (which way it leans), in radians.
+function tiltOf(e) {
+  if (e.pointerType !== 'pen' || !settings.tilt) return [0, 0];
+  let alt, az;
+  if (typeof e.altitudeAngle === 'number' && !(e.altitudeAngle === Math.PI / 2 && !e.tiltX && !e.tiltY)) {
+    alt = e.altitudeAngle; az = e.azimuthAngle || 0;
+  } else {
+    const tx = Math.tan((e.tiltX || 0) * Math.PI / 180), ty = Math.tan((e.tiltY || 0) * Math.PI / 180);
+    const r = Math.hypot(tx, ty);
+    alt = r ? Math.atan(1 / r) : Math.PI / 2;
+    az = Math.atan2(ty, tx);
+  }
+  const raw = 1 - alt / (Math.PI / 2);            // 0 upright, 1 flat
+  const k = Math.min(1, Math.max(0, (raw - 0.42) / (0.78 - 0.42)));
+  return [k * k * (3 - 2 * k), az];               // normal writing angles stay crisp; shading starts when you lean it over
+}
+function penPoint(x, y, ev) {
+  const [t, az] = tiltOf(ev);
+  const pt = [x, y, pressureOf(ev)];
+  if (t > 0.01) pt.push(t, az);
+  return pt;
+}
 
 function beginTool(e) {
   const [x, y] = toPage(e);
@@ -377,12 +429,12 @@ function beginTool(e) {
   switch (S.tool) {
     case 'pen': case 'highlighter': case 'shape': {
       const conf = t[S.tool];
-      const p = pressureOf(e);
+      const first = penPoint(x, y, e);
       S.mode = 'draw';
       S.cur = {
         id: uid(), tool: S.tool === 'highlighter' ? 'highlighter' : 'pen', style: S.tool === 'pen' ? conf.style : 'ballpoint',
-        color: conf.color, size: conf.size, points: [[x, y, p]], ts: Date.now(), pressure: false,
-        _minP: p, _maxP: p, _t0: performance.now(), _pen: e.pointerType === 'pen',
+        color: conf.color, size: conf.size, points: [first], ts: Date.now(), pressure: false,
+        _real: realPressure(e), _firstFixed: e.pointerType !== 'pen' || e.pressure > 0.05, _t0: performance.now(), _pen: e.pointerType === 'pen',
       };
       S.holdAnchor = [x, y];
       armHold();
@@ -419,6 +471,7 @@ function onMove(e) {
     S.view.ty = S.pan.ty0 + (e.clientY - S.pan.y0);
     clampView(); applyView(); return;
   }
+  if (e.pointerType === 'pen') S.lastPen = performance.now();
   if (e.pointerId !== S.drawPointer) return;
   let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
   if (!evs || !evs.length) evs = [e];
@@ -430,9 +483,11 @@ function onMove(e) {
         if (c.snapped) break;
         const last = c.points[c.points.length - 1];
         if (Math.hypot(x - last[0], y - last[1]) < 0.6 / S.view.s) break;
-        const pr = pressureOf(ev);
-        c._minP = Math.min(c._minP, pr); c._maxP = Math.max(c._maxP, pr);
-        c.points.push([x, y, pr]);
+        const pt = penPoint(x, y, ev);
+        if (realPressure(ev)) c._real = true;
+        // iPad often reports ~0 pressure on the very first Pencil contact; borrow the next reading so strokes don't start with a blob or a hairline.
+        if (!c._firstFixed) { c.points[0][2] = pt[2]; c._firstFixed = true; }
+        c.points.push(pt);
         if (Math.hypot(x - S.holdAnchor[0], y - S.holdAnchor[1]) > 5 / S.view.s) { S.holdAnchor = [x, y]; armHold(); }
         break;
       }
@@ -453,6 +508,7 @@ function onUp(e) {
   if (!S) return;
   const p = S.pointers.get(e.pointerId);
   S.pointers.delete(e.pointerId);
+  if (e.pointerType === 'pen') S.lastPen = performance.now();
   if (S.mode === 'pinch') {
     if (touchList().length < 2) endPinch();
     return;
@@ -503,14 +559,16 @@ function commitStroke(ptr) {
       if (hit) { seekAudio(hit.ts - S.play.rec.created - 1000); return; }
     }
   }
-  c.pressure = c._pen && c._maxP - c._minP > 0.08;
+  c.pressure = c._pen && settings.pressure && c._real;
   if (S.tool === 'shape' && !c.snapped) {
     const sh = recognizeShape(c.points);
     if (sh) { c.points = sh; c.crisp = true; }
   }
-  for (const k of ['_minP', '_maxP', '_t0', '_pen', 'snapped']) delete c[k];
-  c.points = c.points.map(([x, y, p]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(p * 100) / 100]);
+  for (const k of ['_real', '_firstFixed', '_t0', '_pen', 'snapped']) delete c[k];
+  c.points = c.points.map(roundPoint);
   c.bbox = computeBBox(c.points);
+  const reach = strokeReach(c);
+  if (reach > c.size) c.reach = Math.round(reach * 10) / 10;
   pushUndo();
   S.page.strokes.push(c);
   invalidateStroke(c);
@@ -518,6 +576,9 @@ function commitStroke(ptr) {
   drawStroke(R.inkCtx, c);
   changed();
 }
+
+const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
+function roundPoint([x, y, p, t, az]) { return t ? [r1(x), r1(y), r2(p), r2(t), r2(az)] : [r1(x), r1(y), r2(p)]; }
 
 function eraseAt(x, y) {
   S.eraserPos = [x, y];
@@ -554,7 +615,7 @@ function updatePinch() {
 function endPinch() {
   const P = S.pinch;
   S.mode = null;
-  if (P && !P.moved && performance.now() - P.t0 < 320) { undo(); toast('Undo'); }
+  if (P && !P.moved && performance.now() - P.t0 < 320 && !penActive(900)) { undo(); toast('Undo'); }
   // Keep whatever zoom the user pinched to — no snapping back to a preset.
   clampView();
   applyView();
@@ -571,7 +632,7 @@ function endPan(e) {
   S.mode = null;
   rememberView();
   // Swipe left/right at normal zoom flips pages
-  if (S.view.s <= S.fit * 1.05 && Math.abs(dx) > 110 && Math.abs(dx) > Math.abs(dy) * 2 && performance.now() - S.pan.t0 < 600) {
+  if (!penActive(900) && S.view.s <= S.fit * 1.05 && Math.abs(dx) > 110 && Math.abs(dx) > Math.abs(dy) * 2 && performance.now() - S.pan.t0 < 600) {
     gotoPage(S.idx + (dx < 0 ? 1 : -1));
   }
 }
@@ -607,7 +668,7 @@ function selBBox() {
   const page = S.page, sel = S.sel;
   let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
   const add = (x0, y0, x1, y1) => { a = Math.min(a, x0); b = Math.min(b, y0); c = Math.max(c, x1); d = Math.max(d, y1); };
-  for (const s of page.strokes) if (sel.strokes.has(s.id)) { const bb = s.bbox || computeBBox(s.points); add(bb[0] - s.size / 2, bb[1] - s.size / 2, bb[2] + s.size / 2, bb[3] + s.size / 2); }
+  for (const s of page.strokes) if (sel.strokes.has(s.id)) { const bb = s.bbox || computeBBox(s.points), h = (s.reach || s.size) / 2; add(bb[0] - h, bb[1] - h, bb[2] + h, bb[3] + h); }
   for (const t of page.texts) if (sel.texts.has(t.id)) add(t.x, t.y, t.x + t.w, t.y + textHeight(t));
   for (const im of page.images) if (sel.images.has(im.id)) add(im.x, im.y, im.x + im.w, im.y + im.h);
   return [a - 8, b - 8, c + 8, d + 8];
@@ -685,8 +746,8 @@ function finishSelTransform() {
   const [x0, y0] = S.sel.bbox, page = S.page;
   const X = x => x0 + (x - x0) * k + dx, Y = y => y0 + (y - y0) * k + dy;
   for (const s of page.strokes) if (S.sel.strokes.has(s.id)) {
-    s.points = s.points.map(([x, y, p]) => [Math.round(X(x) * 10) / 10, Math.round(Y(y) * 10) / 10, p]);
-    s.size *= k; s.bbox = computeBBox(s.points); invalidateStroke(s);
+    s.points = s.points.map(([x, y, ...rest]) => [r1(X(x)), r1(Y(y)), ...rest]);
+    s.size *= k; if (s.reach) s.reach *= k; s.bbox = computeBBox(s.points); invalidateStroke(s);
   }
   for (const t of page.texts) if (S.sel.texts.has(t.id)) { t.x = X(t.x); t.y = Y(t.y); t.w *= k; t.size *= k; }
   for (const im of page.images) if (S.sel.images.has(im.id)) { im.x = X(im.x); im.y = Y(im.y); im.w *= k; im.h *= k; }
@@ -704,7 +765,7 @@ function deleteSelection() {
 }
 
 function cloneItems(items, off) {
-  const shift = ([x, y, pr]) => [x + off, y + off, pr];
+  const shift = ([x, y, ...rest]) => [x + off, y + off, ...rest];
   return {
     strokes: items.strokes.map(s => { const n = { ...structuredClone(s), id: uid() }; n.points = n.points.map(shift); n.bbox = computeBBox(n.points); return n; }),
     texts: items.texts.map(t => ({ ...structuredClone(t), id: uid(), x: t.x + off, y: t.y + off })),
@@ -915,7 +976,7 @@ function buildOptions() {
   });
   if (tool === 'pen') {
     o.append(el('span', { class: 'sep' }));
-    for (const [id, label] of [['ballpoint', 'Ballpoint'], ['fountain', 'Fountain'], ['brush', 'Brush']]) {
+    for (const [id, label] of [['ballpoint', 'Ballpoint'], ['fountain', 'Fountain'], ['brush', 'Brush'], ['pencil', 'Pencil']]) {
       o.append(el('button', { class: 'chip' + (conf.style === id ? ' on' : ''), onclick: () => setOpt('style', id) }, label));
     }
   }

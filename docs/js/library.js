@@ -200,6 +200,12 @@ async function settingsDialog() {
     for (const [v, l] of fingerOpts) finger.append(el('button', { class: settings.finger === v ? 'on' : '', onclick: () => { settings.finger = v; saveSettings(); drawSeg(); } }, l));
   };
   drawSeg();
+  const check = (key, label) => {
+    const box = el('input', { type: 'checkbox' });
+    box.checked = settings[key] !== false;
+    box.onchange = () => { settings[key] = box.checked; saveSettings(); };
+    return el('label', { class: 'toggle' }, [box, ' ' + label]);
+  };
   const hold = el('input', { type: 'checkbox' });
   hold.checked = settings.holdToShape;
   hold.onchange = () => { settings.holdToShape = hold.checked; saveSettings(); };
@@ -212,6 +218,10 @@ async function settingsDialog() {
     el('h3', {}, 'Settings'),
     el('h4', {}, 'Theme'),
     themes,
+    el('h4', {}, 'Apple Pencil'),
+    check('pressure', 'Pressure sensitivity — press harder for thicker, darker lines'),
+    check('tilt', 'Tilt shading — lean the Pencil over to shade (Pencil and Brush pens)'),
+    el('p', { class: 'small' }, 'Palm rejection is automatic: after you use the Pencil, a resting hand won\u2019t draw, scroll, zoom or turn pages.'),
     el('h4', {}, 'Finger input'),
     finger,
     el('p', { class: 'small' }, 'Automatic: your finger draws until you use an Apple Pencil, then fingers scroll and only the Pencil writes (palm rejection).'),
