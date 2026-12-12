@@ -137,7 +137,7 @@ async function addPage(after = S.idx, template = S.page.template, paperColor = S
 
 async function deletePage(i) {
   if (S.nb.pageIds.length === 1) { toast('A notebook needs at least one page'); return; }
-  if (!(await confirm(`Delete page ${i + 1}?`))) return;
+  if (!(await confirm(`Delete page ${i + 1}? This can't be undone.`))) return;
   const [id] = S.nb.pageIds.splice(i, 1);
   await db.del('pages', id);
   S.cache.delete(id);
@@ -146,6 +146,7 @@ async function deletePage(i) {
   S.page = null;
   await gotoPage(Math.min(i, S.nb.pageIds.length - 1));
   if (!R.pagesPanel.hidden) buildPagesPanel();
+  toast(`Page ${i + 1} deleted`);
 }
 
 async function duplicatePage(i) {
@@ -1331,6 +1332,7 @@ function bindUI() {
   updateToolInk();
   $('#edBack').innerHTML = icons.back + '<span>Library</span>';
   $('#edBack').onclick = closeEditor;
+  $('#delPageBtn').innerHTML = icons.trash + '<span>Delete</span>'; $('#delPageBtn').onclick = () => deletePage(S.idx);
   R.undo.innerHTML = icons.undo + '<span>Undo</span>'; R.undo.onclick = undo;
   R.redo.innerHTML = icons.redo + '<span>Redo</span>'; R.redo.onclick = redo;
   R.mic.innerHTML = icons.mic + '<span>Record</span>'; R.mic.onclick = toggleRecording;
