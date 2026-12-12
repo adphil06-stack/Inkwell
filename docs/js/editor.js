@@ -353,7 +353,7 @@ function onDown(e) {
   // ---- Palm rejection ----
   // Once an Apple Pencil has been used, ignore touches that look like a resting hand: a large contact area,
   // or anything that lands while the Pencil is writing or just after it lifts.
-  if (e.pointerType === 'touch' && settings.penSeen && (isPalm(e) || penActive(450))) return;
+  if (e.pointerType === 'touch' && settings.penSeen && (isPalm(e) || penActive(150))) return;
   if (e.pointerType === 'touch' && S.mode === 'swipe3done') return;
   if (e.pointerType === 'pen') {
     S.lastPen = performance.now();
@@ -382,7 +382,8 @@ function onDown(e) {
   beginTool(e);
 }
 
-const isPalm = e => (e.width || 0) > 46 || (e.height || 0) > 46;
+// A fingertip reports roughly 20–50px of contact on iPad; a resting palm is much larger.
+const isPalm = e => (e.width || 0) > 80 || (e.height || 0) > 80;
 const penActive = (ms = 450) => S.drawType === 'pen' || performance.now() - (S.lastPen || -1e9) < ms;
 
 // The Pencil just touched down: any finger/hand contact already on the screen was the palm.
@@ -612,7 +613,7 @@ function updatePinch() {
   if (!b) return;
   const P = S.pinch, r = S.rect;
   const d = Math.hypot(a.x - b.x, a.y - b.y), m = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-  if (Math.abs(d - P.d0) > 12 || Math.hypot(m[0] - P.m0[0], m[1] - P.m0[1]) > 12) P.moved = true;
+  if (Math.abs(d - P.d0) > 22 || Math.hypot(m[0] - P.m0[0], m[1] - P.m0[1]) > 22) P.moved = true;
   const s = Math.max(S.fit * 0.25, Math.min(S.fit * 8, P.s0 * d / P.d0));
   const px = (P.m0[0] - r.left - P.tx0) / P.s0, py = (P.m0[1] - r.top - P.ty0) / P.s0;
   S.view = { s, tx: m[0] - r.left - px * s, ty: m[1] - r.top - py * s };
@@ -621,7 +622,8 @@ function updatePinch() {
 function endPinch() {
   const P = S.pinch;
   S.mode = null;
-  if (P && !P.moved && performance.now() - P.t0 < 320 && !penActive(900)) { undo(); toast('Undo'); }
+  // Two-finger tap = undo (works right after writing too — two fingertips landing together is never a palm).
+  if (P && !P.moved && performance.now() - P.t0 < 420 && S.drawType !== 'pen') { undo(); toast('Undo'); }
   // Keep whatever zoom the user pinched to — no snapping back to a preset.
   clampView();
   applyView();
@@ -635,12 +637,13 @@ function avgTouch() {
   return [t.reduce((a, p) => a + p.x, 0) / t.length, t.reduce((a, p) => a + p.y, 0) / t.length];
 }
 function startSwipe3() {
+  const t0 = performance.now();
   // A third finger turns a pinch (or an accidental finger stroke) into a page swipe.
   if (S.mode === 'pinch' && S.pinch) { S.view = { s: S.pinch.s0, tx: S.pinch.tx0, ty: S.pinch.ty0 }; applyView(); }
   if (S.drawPointer != null && S.drawType === 'touch') cancelAction();
   const [x, y] = avgTouch();
   S.mode = 'swipe3';
-  S.sw = { x0: x, y0: y, tx0: S.view.tx, ty0: S.view.ty, dx: 0, dy: 0 };
+  S.sw = { x0: x, y0: y, tx0: S.view.tx, ty0: S.view.ty, dx: 0, dy: 0, t0 };
 }
 function updateSwipe3() {
   if (touchList().length < 3) return;
@@ -650,8 +653,14 @@ function updateSwipe3() {
   applyView();
 }
 function endSwipe3() {
-  const { dx, dy, tx0, ty0 } = S.sw;
+  const { dx, dy, tx0, ty0, t0 } = S.sw;
   S.mode = touchList().length ? 'swipe3done' : null;
+  // Three-finger tap (no real movement) = redo
+  if (Math.hypot(dx, dy) < 22 && performance.now() - t0 < 420) {
+    S.view.tx = tx0; S.view.ty = ty0; applyView();
+    if (S.h.redo.length) { redo(); toast('Redo'); }
+    return;
+  }
   const go = Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 1.5 ? (dx < 0 ? 1 : -1) : 0;
   const target = S.idx + go;
   S.view.tx = tx0; S.view.ty = ty0;
