@@ -19,6 +19,7 @@ const DEFAULTS = {
   holdToShape: true,
   pressure: true,          // Apple Pencil pressure changes line weight
   tilt: true,              // tilting the Pencil shades (Pencil style) / widens (Brush)
+  hoverDot: true,          // preview dot under a hovering Pencil / trackpad pointer
   tool: 'pen',
   tools: {
     pen: { color: '#1d1d1f', size: 5, style: 'ballpoint' },
@@ -329,8 +330,39 @@ function drawLive() {
     const page = S.page;
     for (const im of page.images) if (S.sel.images.has(im.id)) { const img = loadImage(im.src); if (img.complete) ctx.drawImage(img, im.x, im.y, im.w, im.h); }
     for (const s of page.strokes) if (S.sel.strokes.has(s.id)) drawStroke(ctx, s);
+  } else if (!S.mode && S.hover) {
+    drawHover(ctx, S.hover);
   }
 }
+
+// Hover preview: a translucent dot under a hovering Apple Pencil (or trackpad pointer)
+// showing where the tip will land, in the current tool's color and size.
+function drawHover(ctx, [x, y]) {
+  const inv = 1 / S.view.s, t = settings.tools, tool = S.tool;
+  ctx.save();
+  if (tool === 'eraser') {
+    ctx.beginPath(); ctx.arc(x, y, t.eraser.size / 2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(120,120,120,0.12)'; ctx.fill();
+    ctx.lineWidth = 1.5 * inv; ctx.strokeStyle = 'rgba(80,80,80,0.55)'; ctx.stroke();
+  } else if (tool === 'pen' || tool === 'shape' || tool === 'highlighter') {
+    const conf = t[tool];
+    const r = Math.max(3 * inv, (tool === 'highlighter' ? conf.size : conf.size * 0.9) / 2);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.globalAlpha = tool === 'highlighter' ? 0.35 : 0.4;
+    ctx.fillStyle = conf.color; ctx.fill();
+    ctx.globalAlpha = 0.5; ctx.lineWidth = 1 * inv; ctx.strokeStyle = 'rgba(90,90,90,0.8)'; ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.arc(x, y, 4 * inv, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(110,110,110,0.45)'; ctx.fill();
+  }
+  ctx.restore();
+}
+function setHover(e) {
+  const r = S.rect || stageRect();
+  S.hover = [(e.clientX - r.left - S.view.tx) / S.view.s, (e.clientY - r.top - S.view.ty) / S.view.s];
+  scheduleLive();
+}
+function clearHover() { if (S && S.hover) { S.hover = null; scheduleLive(); } }
 
 // ---------- Input ----------
 const fingerDraws = () => settings.finger === 'draw' || (settings.finger === 'auto' && !settings.penSeen);
@@ -342,6 +374,7 @@ const touchList = () => [...S.pointers.values()].filter(p => p.type === 'touch')
 
 function onDown(e) {
   if (!S) return;
+  S.hover = null;
   if (e.target.closest('#selMenu, .tb-grip, .tb-width')) return;
   if (S.tool === 'text' && e.target.closest('.textbox')) return;
   if (document.activeElement && document.activeElement.classList.contains('textbox') && !e.target.closest('.textbox')) {
@@ -467,7 +500,11 @@ function beginTool(e) {
 function onMove(e) {
   if (!S) return;
   const p = S.pointers.get(e.pointerId);
-  if (!p) return;
+  if (!p) {
+    // A hovering Pencil (newer iPads) or a trackpad/mouse pointer with no button pressed
+    if (settings.hoverDot && !S.mode && (e.pointerType === 'pen' || e.pointerType === 'mouse') && !e.buttons) setHover(e);
+    return;
+  }
   p.x = e.clientX; p.y = e.clientY;
   if (S.mode === 'pinch') { updatePinch(); return; }
   if (S.mode === 'swipe3') { updateSwipe3(); return; }
@@ -1026,6 +1063,7 @@ function setTool(tool) {
     if (on) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
   });
   if (R.stage) R.stage.className = 'stage tool-' + tool;
+  if (S && S.hover) scheduleLive();
   buildOptions();
   if (S && S.page) renderTexts();
 }
@@ -1277,6 +1315,7 @@ function bindUI() {
   st.addEventListener('pointermove', onMove);
   st.addEventListener('pointerup', onUp);
   st.addEventListener('pointercancel', onUp);
+  st.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') clearHover(); });
   st.addEventListener('lostpointercapture', e => { if (S && S.pointers.has(e.pointerId)) onUp(e); });
   // Stop iOS from scrolling/zooming the whole web page or showing the magnifier.
   st.addEventListener('touchstart', e => { if (!e.target.closest('.textbox, #selMenu')) e.preventDefault(); }, { passive: false });

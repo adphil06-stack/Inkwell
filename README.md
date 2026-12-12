@@ -12,7 +12,7 @@ A GoodNotes / Notability-style note-taking app built for iPad and Apple Pencil. 
 ## Features
 | | |
 |---|---|
-| **Apple Pencil** | **Pressure**: press harder for thicker/darker lines (Pencil 1/2/Pro; speed-based on the USB-C Pencil). **Tilt shading**: lean the Pencil over to shade wide and light with the Pencil pen; the Brush widens when tilted. **Palm rejection**: after you use the Pencil, a resting hand can't draw, scroll, zoom, turn pages or trigger undo, and a palm that landed first is undone the moment the Pencil touches. Double-tap/squeeze need a native App Store build. |
+| **Apple Pencil** | **Pressure**: press harder for thicker/darker lines (Pencil 1/2/Pro; speed-based on the USB-C Pencil). **Tilt shading**: lean the Pencil over to shade wide and light with the Pencil pen; the Brush widens when tilted. **Palm rejection**: after you use the Pencil, a resting hand can't draw, scroll, zoom, turn pages or trigger undo, and a palm that landed first is undone the moment the Pencil touches. **Hover dot**: a translucent preview of where the tip will land (Pencil hover needs an M2+ iPad; also works with a trackpad), toggle in Settings. Double-tap/squeeze need a native App Store build. |
 | **Pens** | Ballpoint, fountain, brush and pencil styles, 10 colors on the toolbar plus a full color picker, 3 thicknesses |
 | **Highlighter** | Translucent, doesn't cover the ink underneath |
 | **Eraser** | Stroke eraser in 3 sizes |

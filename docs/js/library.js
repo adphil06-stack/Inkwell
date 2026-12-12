@@ -223,6 +223,7 @@ async function settingsDialog() {
     el('h4', {}, 'Apple Pencil'),
     check('pressure', 'Pressure sensitivity — press harder for thicker, darker lines'),
     check('tilt', 'Tilt shading — lean the Pencil over to shade (Pencil and Brush pens)'),
+    check('hoverDot', 'Hover dot — show where the tip will land before it touches (Pencil hover needs an M2 or newer iPad; also works with a trackpad)'),
     el('p', { class: 'small' }, 'Palm rejection is automatic: after you use the Pencil, a resting hand won\u2019t draw, scroll, zoom or turn pages.'),
     el('h4', {}, 'Finger input'),
     finger,
