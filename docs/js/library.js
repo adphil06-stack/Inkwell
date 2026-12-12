@@ -35,11 +35,111 @@ export async function renderLibrary() {
         more,
       ]),
     ]);
-    card.addEventListener('click', () => open(nb.id));
+    card.addEventListener('click', () => { if (card.dataset.dragged) return; open(nb.id); });
+    makeDraggable(card, nb, folders);
     grid.append(card);
   }
   $('#emptyHint').hidden = notebooks.length > 0;
 }
+
+// ---- Drag a notebook: hold, then drag to the trash (delete) or onto a folder button (move) ----
+// A short hold starts the drag so normal scrolling of the library still works; with a mouse, just drag.
+function makeDraggable(card, nb, folders) {
+  let start = null, timer = null, drag = null;
+  const reset = () => { clearTimeout(timer); timer = null; start = null; card.classList.remove('lifting'); };
+
+  card.addEventListener('pointerdown', e => {
+    if (e.target.closest('.card-more') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    start = { x: e.clientX, y: e.clientY, id: e.pointerId, type: e.pointerType };
+    if (e.pointerType !== 'mouse') {
+      timer = setTimeout(() => { card.classList.add('lifting'); timer = setTimeout(() => beginDrag(e), 120); }, 280);
+    }
+  });
+  card.addEventListener('pointermove', e => {
+    if (!start || e.pointerId !== start.id) return;
+    if (drag) { moveDrag(e); return; }
+    const d = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+    if (start.type === 'mouse') { if (e.buttons && d > 6) beginDrag(e); }
+    else if (d > 10) reset();   // moved before the hold finished: it's a scroll
+  });
+  const finish = e => {
+    if (drag) endDrag(e);
+    reset();
+  };
+  card.addEventListener('pointerup', finish);
+  card.addEventListener('pointercancel', e => { if (drag) cancelDrag(); reset(); });
+  card.addEventListener('contextmenu', e => e.preventDefault());
+
+  function beginDrag(e) {
+    timer = null;
+    const cover = card.querySelector('.cover');
+    const r = cover.getBoundingClientRect();
+    const ghost = cover.cloneNode(true);
+    ghost.classList.add('drag-ghost');
+    Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    document.body.append(ghost);
+    // The floating copy shrinks around your finger so the trash and folders stay visible.
+    ghost.style.transformOrigin = `${start.x - r.left}px ${start.y - r.top}px`;
+    drag = { ghost, ox: start.x - r.left, oy: start.y - r.top, home: r, target: null };
+    card.classList.remove('lifting');
+    card.classList.add('dragging');
+    try { card.setPointerCapture(start.id); } catch {}
+    const trash = $('#trashZone');
+    trash.innerHTML = icons.trash + '<span>Drop to delete</span>';
+    trash.classList.add('show');
+    document.querySelectorAll('#folderBar .chip[data-folder]').forEach(c => { if (c.dataset.folder !== (nb.folderId || 'all')) c.classList.add('drop-target'); });
+    document.addEventListener('touchmove', blockScroll, { passive: false });
+    moveDrag(e);
+  }
+  function moveDrag(e) {
+    const { ghost } = drag;
+    ghost.style.left = e.clientX - drag.ox + 'px';
+    ghost.style.top = e.clientY - drag.oy + 'px';
+    const trash = $('#trashZone');
+    const tr = trash.getBoundingClientRect();
+    const overTrash = e.clientX > tr.left - 20 && e.clientX < tr.right + 20 && e.clientY > tr.top - 30 && e.clientY < tr.bottom + 20;
+    trash.classList.toggle('over', overTrash);
+    ghost.classList.toggle('over-trash', overTrash);
+    let target = overTrash ? 'trash' : null;
+    document.querySelectorAll('#folderBar .chip.over').forEach(c => c.classList.remove('over'));
+    if (!target) {
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const chip = under && under.closest('#folderBar .chip.drop-target');
+      if (chip) { chip.classList.add('over'); target = chip.dataset.folder; }
+    }
+    drag.target = target;
+  }
+  async function endDrag() {
+    const { target } = drag;
+    cleanup(target ? null : drag.home);
+    card.dataset.dragged = '1';
+    setTimeout(() => delete card.dataset.dragged, 60);
+    if (target === 'trash') {
+      if (await confirm(`Delete "${nb.title}"? This can't be undone.`)) { await deleteNotebook(nb.id); toast(`Deleted "${nb.title}"`); }
+      renderLibrary();
+    } else if (target) {
+      nb.folderId = target === 'all' ? null : target;
+      await db.put('notebooks', nb);
+      const f = folders.find(x => x.id === target);
+      toast(target === 'all' ? `Moved "${nb.title}" out of its folder` : `Moved "${nb.title}" to ${f ? f.name : 'folder'}`);
+      renderLibrary();
+    }
+  }
+  function cancelDrag() { cleanup(drag.home); }
+  function cleanup(home) {
+    const { ghost } = drag;
+    drag = null;
+    document.removeEventListener('touchmove', blockScroll);
+    $('#trashZone').classList.remove('show', 'over');
+    document.querySelectorAll('#folderBar .chip').forEach(c => c.classList.remove('drop-target', 'over'));
+    if (home) { // fly back to where it came from
+      ghost.style.transition = 'left .22s ease, top .22s ease, transform .22s ease';
+      ghost.style.left = home.left + 'px'; ghost.style.top = home.top + 'px'; ghost.style.transform = 'none';
+      setTimeout(() => { ghost.remove(); card.classList.remove('dragging'); }, 230);
+    } else { ghost.remove(); card.classList.remove('dragging'); }
+  }
+}
+function blockScroll(e) { e.preventDefault(); }
 
 function open(id) {
   openEditor(id, () => { $('#library').hidden = false; renderLibrary(); });
@@ -57,7 +157,7 @@ function renderFolders(folders, notebooks) {
   const bar = $('#folderBar');
   bar.innerHTML = '';
   const chip = (id, label, count) => {
-    const b = el('button', { class: 'chip' + (state.folder === id ? ' on' : '') }, `${label} ${count != null ? '· ' + count : ''}`);
+    const b = el('button', { class: 'chip' + (state.folder === id ? ' on' : ''), 'data-folder': id }, `${label} ${count != null ? '· ' + count : ''}`);
     b.onclick = () => { state.folder = id; renderLibrary(); };
     if (id !== 'all') {
       let timer;
@@ -225,6 +325,8 @@ async function settingsDialog() {
     check('tilt', 'Tilt shading — lean the Pencil over to shade (Pencil and Brush pens)'),
     check('hoverDot', 'Hover dot — show where the tip will land before it touches (Pencil hover needs an M2 or newer iPad; also works with a trackpad)'),
     el('p', { class: 'small' }, 'Palm rejection is automatic: after you use the Pencil, a resting hand won\u2019t draw, scroll, zoom or turn pages.'),
+    el('h4', {}, 'Turning pages'),
+    check('edgeArrows', 'Edge arrows — tap the arrows on the left/right edges to turn pages'),
     el('h4', {}, 'Finger input'),
     finger,
     el('p', { class: 'small' }, 'Automatic: your finger draws until you use an Apple Pencil, then fingers scroll and only the Pencil writes (palm rejection).'),

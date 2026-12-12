@@ -20,6 +20,7 @@ const DEFAULTS = {
   pressure: true,          // Apple Pencil pressure changes line weight
   tilt: true,              // tilting the Pencil shades (Pencil style) / widens (Brush)
   hoverDot: true,          // preview dot under a hovering Pencil / trackpad pointer
+  edgeArrows: true,        // tap arrows on the screen edges to turn pages
   tool: 'pen',
   tools: {
     pen: { color: '#1d1d1f', size: 5, style: 'ballpoint' },
@@ -375,7 +376,7 @@ const touchList = () => [...S.pointers.values()].filter(p => p.type === 'touch')
 function onDown(e) {
   if (!S) return;
   S.hover = null;
-  if (e.target.closest('#selMenu, .tb-grip, .tb-width')) return;
+  if (e.target.closest('#selMenu, .tb-grip, .tb-width, .edge-arrow')) return;
   if (S.tool === 'text' && e.target.closest('.textbox')) return;
   if (document.activeElement && document.activeElement.classList.contains('textbox') && !e.target.closest('.textbox')) {
     document.activeElement.blur();
@@ -460,6 +461,7 @@ function penPoint(x, y, ev) {
 }
 
 function beginTool(e) {
+  R.stage.classList.add('writing'); clearTimeout(S.writingT);
   const [x, y] = toPage(e);
   S.drawPointer = e.pointerId; S.drawType = e.pointerType;
   const t = settings.tools;
@@ -569,6 +571,7 @@ function onUp(e) {
   }
   S.mode = null; S.drawPointer = null; S.drawType = null; S.cur = null; S.lasso = null; S.eraserPos = null;
   clearLive();
+  clearTimeout(S.writingT); S.writingT = setTimeout(() => R.stage.classList.remove('writing'), 900);
 }
 
 function cancelAction() {
@@ -719,16 +722,44 @@ function finishSwipe3(cancelled) {
   const travel = Math.abs(dx) >= Math.abs(peak) * 0.5 ? dx : peak;
   const need = cancelled ? 30 : 60;
   const go = Math.abs(travel) > need && Math.abs(travel) > Math.abs(dy) * 1.2 ? (travel < 0 ? 1 : -1) : 0;
-  const target = S.idx + go;
-  if (go && target >= 0 && target < S.nb.pageIds.length) {
-    gotoPage(target);
-    R.sheet.classList.add('slide-in-' + (go > 0 ? 'left' : 'right'));
-    setTimeout(() => R.sheet.classList.remove('slide-in-left', 'slide-in-right'), 260);
-  } else {
-    if (go) toast(go > 0 ? 'Last page' : 'First page');
-    R.sheet.classList.add('animate'); applyView();
-    setTimeout(() => R.sheet.classList.remove('animate'), 220);
+  if (go && turnPage(go)) return;
+  if (go) toast(go > 0 ? 'Last page' : 'First page');
+  R.sheet.classList.add('animate'); applyView();
+  setTimeout(() => R.sheet.classList.remove('animate'), 220);
+}
+
+// Turn one page forward (1) or back (-1) with a short slide. Returns false at the first/last page.
+function turnPage(dir) {
+  const target = S.idx + dir;
+  if (target < 0 || target >= S.nb.pageIds.length) return false;
+  gotoPage(target);
+  R.sheet.classList.remove('slide-in-left', 'slide-in-right'); void R.sheet.offsetWidth;
+  R.sheet.classList.add('slide-in-' + (dir > 0 ? 'left' : 'right'));
+  setTimeout(() => R.sheet.classList.remove('slide-in-left', 'slide-in-right'), 260);
+  return true;
+}
+
+// ---- Edge arrows: tap to turn pages. Only a quick tap counts, so a pen stroke that
+// happens to start on an arrow never flips the page.
+function bindEdgeArrows() {
+  for (const [id, dir] of [['edgePrev', -1], ['edgeNext', 1]]) {
+    const b = $('#' + id);
+    b.innerHTML = icons[dir < 0 ? 'prev' : 'next'];
+    let down = null;
+    b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); down = { x: e.clientX, y: e.clientY, t: performance.now() }; b.classList.add('pressed'); });
+    b.addEventListener('pointerup', e => {
+      e.stopPropagation(); b.classList.remove('pressed');
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 16 && performance.now() - down.t < 700) turnPage(dir);
+      down = null;
+    });
+    b.addEventListener('pointercancel', () => { down = null; b.classList.remove('pressed'); });
+    b.addEventListener('pointerleave', () => b.classList.remove('pressed'));
   }
+}
+function updateEdgeArrows() {
+  const on = settings.edgeArrows !== false;
+  $('#edgePrev').hidden = !on || S.idx === 0;
+  $('#edgeNext').hidden = !on || S.idx >= S.nb.pageIds.length - 1;
 }
 
 function startPan(e) {
@@ -1129,6 +1160,7 @@ function updateChrome() {
   R.undo.disabled = !S.h.undo.length;
   R.redo.disabled = !S.h.redo.length;
   R.pageLabel.textContent = `${S.idx + 1} / ${S.nb.pageIds.length}`;
+  updateEdgeArrows();
 }
 
 // ---------- Pages panel ----------
@@ -1304,8 +1336,9 @@ function bindUI() {
   R.mic.innerHTML = icons.mic + '<span>Record</span>'; R.mic.onclick = toggleRecording;
   $('#edMore').innerHTML = icons.more + '<span>More</span>'; $('#edMore').onclick = e => moreMenu(e.currentTarget);
   R.title.onclick = rename;
-  $('#prevPage').innerHTML = icons.prev; $('#prevPage').onclick = () => gotoPage(S.idx - 1);
-  $('#nextPage').innerHTML = icons.next; $('#nextPage').onclick = () => gotoPage(S.idx + 1);
+  $('#prevPage').innerHTML = icons.prev; $('#prevPage').onclick = () => turnPage(-1);
+  $('#nextPage').innerHTML = icons.next; $('#nextPage').onclick = () => turnPage(1);
+  bindEdgeArrows();
   $('#addPageBtn').innerHTML = icons.plus; $('#addPageBtn').onclick = () => addPage();
   $('#pagesBtn').innerHTML = icons.pages;
   $('#pagesBtn').onclick = () => { R.pagesPanel.hidden = !R.pagesPanel.hidden; if (!R.pagesPanel.hidden) buildPagesPanel(); };
@@ -1318,7 +1351,7 @@ function bindUI() {
   st.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') clearHover(); });
   st.addEventListener('lostpointercapture', e => { if (S && S.pointers.has(e.pointerId)) onUp(e); });
   // Stop iOS from scrolling/zooming the whole web page or showing the magnifier.
-  st.addEventListener('touchstart', e => { if (!e.target.closest('.textbox, #selMenu')) e.preventDefault(); }, { passive: false });
+  st.addEventListener('touchstart', e => { if (!e.target.closest('.textbox, #selMenu, .edge-arrow')) e.preventDefault(); }, { passive: false });
   st.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
   st.addEventListener('contextmenu', e => e.preventDefault());
   st.addEventListener('wheel', e => {
