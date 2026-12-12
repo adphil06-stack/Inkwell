@@ -372,7 +372,7 @@ function onDown(e) {
       return;
     }
     if (touches.length === 3) { startSwipe3(); return; }
-    if (touches.length > 3) return;
+    if (touches.length > 3 || S.mode === 'swipe3') return;
     if (S.mode) return;                 // pencil is busy: ignore palm
     if (!fingerDraws()) { startPan(e); return; }
   }
@@ -514,7 +514,7 @@ function onUp(e) {
   const p = S.pointers.get(e.pointerId);
   S.pointers.delete(e.pointerId);
   if (e.pointerType === 'pen') S.lastPen = performance.now();
-  if (S.mode === 'swipe3') { endSwipe3(); return; }
+  if (S.mode === 'swipe3') { onSwipe3Up(e); return; }
   if (S.mode === 'swipe3done') { if (!touchList().length) S.mode = null; return; }
   if (S.mode === 'pinch') {
     if (touchList().length < 2) endPinch();
@@ -631,39 +631,58 @@ function endPinch() {
   positionSelMenu();
   rememberView();
 }
-// ---- Three-finger swipe: left = next page, right = previous page ----
-function avgTouch() {
-  const t = touchList();
-  return [t.reduce((a, p) => a + p.x, 0) / t.length, t.reduce((a, p) => a + p.y, 0) / t.length];
-}
+// ---- Three-finger swipe: left = next page, right = previous page. Three-finger tap = redo. ----
+// Each finger is tracked from where it landed, so fingers lifting at different times (or the iPad
+// dropping one touch) don't cut the swipe short.
 function startSwipe3() {
-  const t0 = performance.now();
   // A third finger turns a pinch (or an accidental finger stroke) into a page swipe.
   if (S.mode === 'pinch' && S.pinch) { S.view = { s: S.pinch.s0, tx: S.pinch.tx0, ty: S.pinch.ty0 }; applyView(); }
   if (S.drawPointer != null && S.drawType === 'touch') cancelAction();
-  const [x, y] = avgTouch();
+  const starts = new Map();
+  for (const [id, p] of S.pointers) if (p.type === 'touch') starts.set(id, [p.x, p.y]);
   S.mode = 'swipe3';
-  S.sw = { x0: x, y0: y, tx0: S.view.tx, ty0: S.view.ty, dx: 0, dy: 0, t0 };
+  S.sw = { starts, last: new Map(starts), t0: performance.now(), tx0: S.view.tx, ty0: S.view.ty, dx: 0, dy: 0, peak: 0 };
+}
+function swipeDelta() {
+  let sx = 0, sy = 0, n = 0;
+  for (const [id, [x0, y0]] of S.sw.starts) {
+    const p = S.pointers.get(id);
+    const [x, y] = p ? [p.x, p.y] : S.sw.last.get(id); // a lifted finger keeps its last position
+    if (p) S.sw.last.set(id, [p.x, p.y]);
+    sx += x - x0; sy += y - y0; n++;
+  }
+  return n ? [sx / n, sy / n] : [0, 0];
 }
 function updateSwipe3() {
-  if (touchList().length < 3) return;
-  const [x, y] = avgTouch();
-  S.sw.dx = x - S.sw.x0; S.sw.dy = y - S.sw.y0;
-  S.view.tx = S.sw.tx0 + S.sw.dx * 0.6;   // page follows your fingers
+  const [dx, dy] = swipeDelta();
+  S.sw.dx = dx; S.sw.dy = dy;
+  if (Math.abs(dx) > Math.abs(S.sw.peak)) S.sw.peak = dx;
+  S.view.tx = S.sw.tx0 + dx * 0.6;   // page follows your fingers
   applyView();
 }
-function endSwipe3() {
-  const { dx, dy, tx0, ty0, t0 } = S.sw;
+function onSwipe3Up(e) {
+  updateSwipe3();
+  const cancelled = e.type === 'pointercancel';
+  const stillDown = [...S.sw.starts.keys()].some(id => S.pointers.has(id));
+  if (stillDown && !cancelled) return;   // wait for the last finger
+  finishSwipe3(cancelled);
+}
+function finishSwipe3(cancelled) {
+  const { dx, dy, tx0, ty0, t0, peak } = S.sw;
   S.mode = touchList().length ? 'swipe3done' : null;
-  // Three-finger tap (no real movement) = redo
-  if (Math.hypot(dx, dy) < 22 && performance.now() - t0 < 420) {
-    S.view.tx = tx0; S.view.ty = ty0; applyView();
+  S.view.tx = tx0; S.view.ty = ty0;
+  const moved = Math.hypot(dx, dy);
+  // Tap with three fingers (barely moved) = redo
+  if (!cancelled && moved < 24 && performance.now() - t0 < 450) {
+    applyView();
     if (S.h.redo.length) { redo(); toast('Redo'); }
     return;
   }
-  const go = Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 1.5 ? (dx < 0 ? 1 : -1) : 0;
+  // If the iPad took over the gesture partway (it cancels the touches), go by the direction so far.
+  const travel = Math.abs(dx) >= Math.abs(peak) * 0.5 ? dx : peak;
+  const need = cancelled ? 30 : 60;
+  const go = Math.abs(travel) > need && Math.abs(travel) > Math.abs(dy) * 1.2 ? (travel < 0 ? 1 : -1) : 0;
   const target = S.idx + go;
-  S.view.tx = tx0; S.view.ty = ty0;
   if (go && target >= 0 && target < S.nb.pageIds.length) {
     gotoPage(target);
     R.sheet.classList.add('slide-in-' + (go > 0 ? 'left' : 'right'));
