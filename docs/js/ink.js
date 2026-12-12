@@ -249,7 +249,7 @@ export function drawContent(ctx, page, opts = {}) {
   for (const im of page.images || []) {
     if (opts.skip && opts.skip.has(im.id)) continue;
     const img = loadImage(im.src, opts.onImageLoad);
-    if (img.complete && img.naturalWidth) ctx.drawImage(img, im.x, im.y, im.w, im.h);
+    if (img.complete && img.naturalWidth) drawRotatedImage(ctx, img, im.x, im.y, im.w, im.h, im.rot || 0);
   }
   for (const s of page.strokes) {
     if (opts.skip && opts.skip.has(s.id)) continue;
@@ -277,18 +277,68 @@ export function drawTexts(ctx, page) {
     ctx.font = `${t.size}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
     ctx.textBaseline = 'top';
     const lineH = t.size * 1.3;
-    let y = t.y + 6;
+    ctx.translate(t.x, t.y);
+    if (t.rot) ctx.rotate(t.rot * Math.PI / 180);
+    let y = 6;
     for (const para of (t.text || '').split('\n')) {
       let line = '';
       for (const word of para.split(' ')) {
         const test = line ? line + ' ' + word : word;
-        if (ctx.measureText(test).width > t.w - 12 && line) { ctx.fillText(line, t.x + 6, y); y += lineH; line = word; }
+        if (ctx.measureText(test).width > t.w - 12 && line) { ctx.fillText(line, 6, y); y += lineH; line = word; }
         else line = test;
       }
-      ctx.fillText(line, t.x + 6, y); y += lineH;
+      ctx.fillText(line, 6, y); y += lineH;
     }
     ctx.restore();
   }
+}
+
+// Draw a picture turned by 0/90/180/270° so it fills the box (x, y, w, h).
+export function drawRotatedImage(ctx, img, x, y, w, h, rot) {
+  if (!rot) { ctx.drawImage(img, x, y, w, h); return; }
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.rotate(rot * Math.PI / 180);
+  const side = rot % 180 !== 0;
+  const dw = side ? h : w, dh = side ? w : h;
+  ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+  ctx.restore();
+}
+
+// Axis-aligned bounds of a (possibly rotated) text box whose unrotated size is w × h.
+export function textBounds(t, h) {
+  const r = ((t.rot || 0) % 360 + 360) % 360;
+  if (r === 90) return [t.x - h, t.y, t.x, t.y + t.w];
+  if (r === 180) return [t.x - t.w, t.y - h, t.x, t.y];
+  if (r === 270) return [t.x, t.y - t.w, t.x + h, t.y];
+  return [t.x, t.y, t.x + t.w, t.y + h];
+}
+
+// Turn a whole page 90° clockwise: the sheet's width and height swap, and every stroke,
+// text box, photo and the page background (e.g. an imported PDF) turns with it.
+export function rotatePageCW(page) {
+  const H = page.height;
+  const map = (x, y) => [Math.round((H - y) * 10) / 10, Math.round(x * 10) / 10];
+  for (const s of page.strokes) {
+    s.points = s.points.map(([x, y, ...rest]) => {
+      const [nx, ny] = map(x, y);
+      if (rest.length >= 3) rest[2] = Math.round((rest[2] + Math.PI / 2) * 100) / 100; // tilt direction turns too
+      return [nx, ny, ...rest];
+    });
+    s.bbox = computeBBox(s.points);
+    invalidateStroke(s);
+  }
+  for (const t of page.texts || []) {
+    const [nx, ny] = map(t.x, t.y);
+    t.x = nx; t.y = ny; t.rot = ((t.rot || 0) + 90) % 360;
+  }
+  for (const im of page.images || []) {
+    const nx = H - (im.y + im.h), ny = im.x;
+    [im.x, im.y, im.w, im.h] = [nx, ny, im.h, im.w];
+    im.rot = ((im.rot || 0) + 90) % 360;
+  }
+  [page.width, page.height] = [page.height, page.width];
+  page.bgRot = ((page.bgRot || 0) + 90) % 360;
 }
 
 export function computeBBox(points, pad = 0) {

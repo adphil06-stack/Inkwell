@@ -2,7 +2,7 @@
 import { db, uid, newPage } from './db.js';
 import {
   drawTemplate, drawContent, drawStroke, invalidateStroke, strokeHit, strokeInLasso, strokeReach,
-  pointInPolygon, computeBBox, recognizeShape, loadImage, TEMPLATES, PAPER_COLORS,
+  pointInPolygon, computeBBox, recognizeShape, loadImage, TEMPLATES, PAPER_COLORS, drawRotatedImage, textBounds, rotatePageCW,
 } from './ink.js';
 import { renderPageCanvas, bgURL, exportPDF, shareOrDownload } from './export.js';
 import { Recorder, fmtTime } from './audio.js';
@@ -125,6 +125,32 @@ async function gotoPage(i, refit = false) {
   if (!R.pagesPanel.hidden) markCurrentThumb();
 }
 
+// Rotate the page on screen 90° clockwise (portrait ⇄ landscape). Only this page changes.
+function rotateCurrentPage() {
+  clearSelection();
+  pushUndo();
+  rotatePageCW(S.page);
+  afterPageResize();
+  renderBg(); renderInk(); renderTexts();
+  if (S.idx === 0) S.thumbDirty = true;
+  changed();
+  if (!R.pagesPanel.hidden) markCurrentThumb();
+  toast(S.page.width > S.page.height ? 'Landscape' : 'Portrait');
+}
+// The page changed shape: keep the zoom level, re-centre it, and resize the canvases.
+function afterPageResize() {
+  const r = stageRect();
+  S.fit = Math.min((r.width - 24) / S.page.width, 2);
+  // Keep your zoom, unless the turned page would no longer fit across the screen.
+  if (S.view.s > S.fit) S.view.s = S.fit;
+  const W = S.page.width * S.view.s;
+  S.view.tx = W <= r.width ? (r.width - W) / 2 : 12;
+  S.view.ty = Math.min(S.view.ty, 12);
+  clampView(); applyView();
+  layoutCanvases(true);
+  rememberView();
+}
+
 async function addPage(after = S.idx, template = S.page.template, paperColor = S.page.paperColor) {
   const p = newPage(S.nb.id, template, paperColor);
   await db.put('pages', p);
@@ -189,7 +215,7 @@ async function saveNotebook() { S.nb.updated = Date.now(); await db.put('noteboo
 async function flush() { if (S && S.saveTimer) { clearTimeout(S.saveTimer); await save(); } }
 
 // ---------- Undo / redo ----------
-const snapshot = () => structuredClone({ strokes: S.page.strokes, texts: S.page.texts, images: S.page.images });
+const snapshot = () => structuredClone({ strokes: S.page.strokes, texts: S.page.texts, images: S.page.images, width: S.page.width, height: S.page.height, bgRot: S.page.bgRot || 0 });
 function pushUndo() {
   S.h.undo.push(snapshot());
   if (S.h.undo.length > 60) S.h.undo.shift();
@@ -197,8 +223,10 @@ function pushUndo() {
   updateChrome();
 }
 function restore(snap) {
+  const turned = snap.width !== S.page.width || snap.height !== S.page.height || (snap.bgRot || 0) !== (S.page.bgRot || 0);
   Object.assign(S.page, snap);
   clearSelection();
+  if (turned) { afterPageResize(); renderBg(); }
   renderInk();
   renderTexts();
   changed();
@@ -282,7 +310,7 @@ function renderBg() {
   const url = bgURL(page);
   if (url) {
     const img = loadImage(url, () => S && S.page === page && renderBg());
-    if (img.complete && img.naturalWidth) ctx.drawImage(img, 0, 0, page.width, page.height);
+    if (img.complete && img.naturalWidth) drawRotatedImage(ctx, img, 0, 0, page.width, page.height, page.bgRot || 0);
   }
 }
 
@@ -330,7 +358,7 @@ function drawLive() {
   } else if ((S.mode === 'move' || S.mode === 'scale') && S.sel) {
     applySelTransform(ctx);
     const page = S.page;
-    for (const im of page.images) if (S.sel.images.has(im.id)) { const img = loadImage(im.src); if (img.complete) ctx.drawImage(img, im.x, im.y, im.w, im.h); }
+    for (const im of page.images) if (S.sel.images.has(im.id)) { const img = loadImage(im.src); if (img.complete) drawRotatedImage(ctx, img, im.x, im.y, im.w, im.h, im.rot || 0); }
     for (const s of page.strokes) if (S.sel.strokes.has(s.id)) drawStroke(ctx, s);
   } else if (!S.mode && S.hover) {
     drawHover(ctx, S.hover);
@@ -786,7 +814,7 @@ function finishLasso() {
   const page = S.page;
   const sel = { strokes: new Set(), texts: new Set(), images: new Set() };
   for (const s of page.strokes) if (strokeInLasso(s, poly)) sel.strokes.add(s.id);
-  for (const t of page.texts) { const h = textHeight(t); if (pointInPolygon(t.x + t.w / 2, t.y + h / 2, poly)) sel.texts.add(t.id); }
+  for (const t of page.texts) { const [a, b, c, d] = textBounds(t, textHeight(t)); if (pointInPolygon((a + c) / 2, (b + d) / 2, poly)) sel.texts.add(t.id); }
   for (const im of page.images) if (pointInPolygon(im.x + im.w / 2, im.y + im.h / 2, poly)) sel.images.add(im.id);
   if (!sel.strokes.size && !sel.texts.size && !sel.images.size) return;
   S.sel = sel;
@@ -809,7 +837,7 @@ function selBBox() {
   let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
   const add = (x0, y0, x1, y1) => { a = Math.min(a, x0); b = Math.min(b, y0); c = Math.max(c, x1); d = Math.max(d, y1); };
   for (const s of page.strokes) if (sel.strokes.has(s.id)) { const bb = s.bbox || computeBBox(s.points), h = (s.reach || s.size) / 2; add(bb[0] - h, bb[1] - h, bb[2] + h, bb[3] + h); }
-  for (const t of page.texts) if (sel.texts.has(t.id)) add(t.x, t.y, t.x + t.w, t.y + textHeight(t));
+  for (const t of page.texts) if (sel.texts.has(t.id)) add(...textBounds(t, textHeight(t)));
   for (const im of page.images) if (sel.images.has(im.id)) add(im.x, im.y, im.x + im.w, im.y + im.h);
   return [a - 8, b - 8, c + 8, d + 8];
 }
@@ -874,7 +902,7 @@ function moveTextDOM() {
     const node = R.textLayer.querySelector(`[data-id="${t.id}"]`);
     if (!node) continue;
     const nx = x0 + (t.x - x0) * k + dx, ny = y0 + (t.y - y0) * k + dy;
-    node.style.transform = `translate(${nx - t.x}px, ${ny - t.y}px) scale(${k})`;
+    node.style.transform = `translate(${nx - t.x}px, ${ny - t.y}px) scale(${k})` + (t.rot ? ` rotate(${t.rot}deg)` : '');
   }
 }
 
@@ -940,7 +968,7 @@ function renderTexts() {
   for (const t of S.page.texts) {
     const node = el('div', {
       class: 'textbox', 'data-id': t.id, contenteditable: editable ? 'true' : 'false', spellcheck: 'true',
-      style: `left:${t.x}px;top:${t.y}px;width:${t.w}px;font-size:${t.size}px;color:${t.color}`,
+      style: `left:${t.x}px;top:${t.y}px;width:${t.w}px;font-size:${t.size}px;color:${t.color}` + (t.rot ? `;transform:rotate(${t.rot}deg)` : ''),
     });
     node.innerText = t.text;
     node.addEventListener('focus', () => { if (S.skipFocusUndo) S.skipFocusUndo = false; else pushUndo(); });
@@ -1342,6 +1370,7 @@ function bindUI() {
   $('#nextPage').innerHTML = icons.next; $('#nextPage').onclick = () => turnPage(1);
   bindEdgeArrows();
   $('#addPageBtn').innerHTML = icons.plus; $('#addPageBtn').onclick = () => addPage();
+  $('#rotatePageBtn').innerHTML = icons.rotate; $('#rotatePageBtn').onclick = rotateCurrentPage;
   $('#pagesBtn').innerHTML = icons.pages;
   $('#pagesBtn').onclick = () => { R.pagesPanel.hidden = !R.pagesPanel.hidden; if (!R.pagesPanel.hidden) buildPagesPanel(); };
 

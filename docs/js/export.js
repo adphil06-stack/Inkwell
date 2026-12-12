@@ -1,5 +1,5 @@
 // Rendering pages to images, PDF import (annotate PDFs) and PDF export.
-import { drawTemplate, drawContent, drawTexts, loadImage } from './ink.js';
+import { drawTemplate, drawContent, drawTexts, loadImage, drawRotatedImage } from './ink.js';
 import { newPage, PAGE_W } from './db.js';
 
 const bgUrls = new Map();
@@ -25,7 +25,7 @@ export async function renderPageCanvas(page, width) {
   ctx.scale(scale, scale);
   drawTemplate(ctx, page);
   const url = bgURL(page);
-  if (url) { const img = loadImage(url); await whenLoaded(img); if (img.naturalWidth) ctx.drawImage(img, 0, 0, page.width, page.height); }
+  if (url) { const img = loadImage(url); await whenLoaded(img); if (img.naturalWidth) drawRotatedImage(ctx, img, 0, 0, page.width, page.height, page.bgRot || 0); }
   await Promise.all((page.images || []).map(im => whenLoaded(loadImage(im.src))));
   drawContent(ctx, page);
   drawTexts(ctx, page);
