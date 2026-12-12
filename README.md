@@ -24,7 +24,7 @@ A GoodNotes / Notability-style note-taking app built for iPad and Apple Pencil. 
 | **Import** | PDFs, PowerPoint slideshows (.pptx) and images become pages you can write on, as a new notebook or inserted into an open one. Export any notebook as a PDF through the share sheet. Keynote, old .ppt and Google Slides: export as PDF or .pptx first. |
 | **Audio** | Record a lecture while you write. On playback, ink appears in sync with the audio, and tapping any ink jumps to that moment (like Notability) |
 | **Organize** | Notebooks with covers, folders, search, sort by recent or name, page thumbnails, reorder/duplicate/delete pages |
-| **Gestures** | Pinch to zoom to any level — it stays locked where you leave it, across pages and when you reopen the notebook (••• → Fit page to screen resets it), two fingers to scroll, **two-finger tap to undo**, swipe to change pages |
+| **Gestures** | **Three-finger swipe left/right to change pages** · Pinch to zoom to any level — it stays locked where you leave it, across pages and when you reopen the notebook (••• → Fit page to screen resets it), two fingers to scroll, **two-finger tap to undo**, swipe to change pages |
 | **Themes** | Paper (default), Auto (follows iPad light/dark), Classic, Forest, Lavender, Graphite, Midnight, Ocean — Settings → Theme, or ••• → Theme… inside a notebook |
 | **Backup** | One-file backup and restore of every notebook (save it to iCloud Drive) |
 

@@ -230,7 +230,7 @@ async function settingsDialog() {
     el('p', { class: 'small' }, `Notebooks are stored on this iPad only. Back up regularly (save the file to iCloud Drive or Files). ${usage}`),
     el('div', { class: 'row wrap' }, [backup, restore]),
     el('h4', {}, 'Gestures'),
-    el('p', { class: 'small' }, 'Pinch to zoom · two fingers to scroll · two-finger tap to undo · swipe left/right to change pages · draw and hold to snap shapes · while a recording plays, tap any ink to jump to that moment.'),
+    el('p', { class: 'small' }, 'Pinch to zoom · two fingers to scroll · two-finger tap to undo · three-finger swipe left/right to change pages · draw and hold to snap shapes · while a recording plays, tap any ink to jump to that moment.'),
   ]);
   m.box.classList.add('wide');
   backup.onclick = async () => {

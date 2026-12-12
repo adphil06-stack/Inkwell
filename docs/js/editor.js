@@ -353,6 +353,7 @@ function onDown(e) {
   // Once an Apple Pencil has been used, ignore touches that look like a resting hand: a large contact area,
   // or anything that lands while the Pencil is writing or just after it lifts.
   if (e.pointerType === 'touch' && settings.penSeen && (isPalm(e) || penActive(450))) return;
+  if (e.pointerType === 'touch' && S.mode === 'swipe3done') return;
   if (e.pointerType === 'pen') {
     S.lastPen = performance.now();
     if (!settings.penSeen) { settings.penSeen = true; saveSettings(); }
@@ -369,7 +370,8 @@ function onDown(e) {
       if (S.mode === 'pan' || S.mode === null || S.drawPointer == null) startPinch();
       return;
     }
-    if (touches.length > 2) return;
+    if (touches.length === 3) { startSwipe3(); return; }
+    if (touches.length > 3) return;
     if (S.mode) return;                 // pencil is busy: ignore palm
     if (!fingerDraws()) { startPan(e); return; }
   }
@@ -466,6 +468,7 @@ function onMove(e) {
   if (!p) return;
   p.x = e.clientX; p.y = e.clientY;
   if (S.mode === 'pinch') { updatePinch(); return; }
+  if (S.mode === 'swipe3') { updateSwipe3(); return; }
   if (S.mode === 'pan' && e.pointerId === S.pan.id) {
     S.view.tx = S.pan.tx0 + (e.clientX - S.pan.x0);
     S.view.ty = S.pan.ty0 + (e.clientY - S.pan.y0);
@@ -509,6 +512,8 @@ function onUp(e) {
   const p = S.pointers.get(e.pointerId);
   S.pointers.delete(e.pointerId);
   if (e.pointerType === 'pen') S.lastPen = performance.now();
+  if (S.mode === 'swipe3') { endSwipe3(); return; }
+  if (S.mode === 'swipe3done') { if (!touchList().length) S.mode = null; return; }
   if (S.mode === 'pinch') {
     if (touchList().length < 2) endPinch();
     return;
@@ -623,6 +628,43 @@ function endPinch() {
   positionSelMenu();
   rememberView();
 }
+// ---- Three-finger swipe: left = next page, right = previous page ----
+function avgTouch() {
+  const t = touchList();
+  return [t.reduce((a, p) => a + p.x, 0) / t.length, t.reduce((a, p) => a + p.y, 0) / t.length];
+}
+function startSwipe3() {
+  // A third finger turns a pinch (or an accidental finger stroke) into a page swipe.
+  if (S.mode === 'pinch' && S.pinch) { S.view = { s: S.pinch.s0, tx: S.pinch.tx0, ty: S.pinch.ty0 }; applyView(); }
+  if (S.drawPointer != null && S.drawType === 'touch') cancelAction();
+  const [x, y] = avgTouch();
+  S.mode = 'swipe3';
+  S.sw = { x0: x, y0: y, tx0: S.view.tx, ty0: S.view.ty, dx: 0, dy: 0 };
+}
+function updateSwipe3() {
+  if (touchList().length < 3) return;
+  const [x, y] = avgTouch();
+  S.sw.dx = x - S.sw.x0; S.sw.dy = y - S.sw.y0;
+  S.view.tx = S.sw.tx0 + S.sw.dx * 0.6;   // page follows your fingers
+  applyView();
+}
+function endSwipe3() {
+  const { dx, dy, tx0, ty0 } = S.sw;
+  S.mode = touchList().length ? 'swipe3done' : null;
+  const go = Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 1.5 ? (dx < 0 ? 1 : -1) : 0;
+  const target = S.idx + go;
+  S.view.tx = tx0; S.view.ty = ty0;
+  if (go && target >= 0 && target < S.nb.pageIds.length) {
+    gotoPage(target);
+    R.sheet.classList.add('slide-in-' + (go > 0 ? 'left' : 'right'));
+    setTimeout(() => R.sheet.classList.remove('slide-in-left', 'slide-in-right'), 260);
+  } else {
+    if (go) toast(go > 0 ? 'Last page' : 'First page');
+    R.sheet.classList.add('animate'); applyView();
+    setTimeout(() => R.sheet.classList.remove('animate'), 220);
+  }
+}
+
 function startPan(e) {
   S.mode = 'pan';
   S.pan = { id: e.pointerId, x0: e.clientX, y0: e.clientY, tx0: S.view.tx, ty0: S.view.ty, t0: performance.now() };
