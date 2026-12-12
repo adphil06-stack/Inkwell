@@ -1,5 +1,5 @@
 // Offline support: cache the app shell, serve it cache-first, update in the background.
-const VERSION = 'inkwell-v10';
+const VERSION = 'inkwell-v11';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/db.js', 'js/ink.js', 'js/editor.js', 'js/library.js', 'js/export.js', 'js/audio.js', 'js/ui.js', 'js/slides.js', 'js/theme.js',

@@ -8,13 +8,15 @@ import { themePicker, applyTheme } from './theme.js';
 import { $, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile } from './ui.js';
 
 const COVERS = ['#3b6ea8', '#c0504d', '#4f8a5b', '#8064a2', '#d98b2b', '#2f3b4c', '#c76b98', '#3a9a9a'];
-let state = { folder: 'all', query: '', sort: 'recent' };
+let state = { folder: 'all', query: '', sort: 'recent', intro: true };
 
 export async function renderLibrary() {
   const [notebooks, folders] = await Promise.all([db.all('notebooks'), db.all('folders')]);
   renderFolders(folders, notebooks);
   const grid = $('#grid');
   grid.innerHTML = '';
+  grid.classList.toggle('intro', state.intro); // cards fade in when the library opens, not while you type a search
+  state.intro = true;
   let list = notebooks.filter(n => state.folder === 'all' || n.folderId === state.folder);
   if (state.query) list = list.filter(n => n.title.toLowerCase().includes(state.query.toLowerCase()));
   list.sort(state.sort === 'name' ? (a, b) => a.title.localeCompare(b.title) : (a, b) => b.updated - a.updated);
@@ -26,7 +28,7 @@ export async function renderLibrary() {
     const cover = el('div', { class: 'cover', style: `--cover:${nb.cover}` });
     if (nb.thumb) cover.append(el('img', { src: nb.thumb, alt: '' }));
     const more = el('button', { class: 'card-more', html: icons.more, 'aria-label': 'Notebook options', onclick: e => { e.stopPropagation(); notebookMenu(nb, folders, e.currentTarget); } });
-    const card = el('div', { class: 'card', role: 'button', tabindex: 0 }, [
+    const card = el('div', { class: 'card', role: 'button', tabindex: 0, style: `--i:${Math.min(grid.children.length, 20)}` }, [
       cover,
       el('div', { class: 'card-meta' }, [
         el('div', {}, [el('div', { class: 'card-title' }, nb.title), el('div', { class: 'card-date' }, `${nb.pageIds.length} page${nb.pageIds.length === 1 ? '' : 's'} · ${relTime(nb.updated)}`)]),
@@ -256,6 +258,6 @@ export function bindLibrary() {
   $('#settingsBtn').innerHTML = icons.gear;
   $('#settingsBtn').onclick = settingsDialog;
   $('#searchIcon').innerHTML = icons.search;
-  $('#search').addEventListener('input', e => { state.query = e.target.value; renderLibrary(); });
-  $('#sortSel').addEventListener('change', e => { state.sort = e.target.value; renderLibrary(); });
+  $('#search').addEventListener('input', e => { state.query = e.target.value; state.intro = false; renderLibrary(); });
+  $('#sortSel').addEventListener('change', e => { state.sort = e.target.value; state.intro = false; renderLibrary(); });
 }

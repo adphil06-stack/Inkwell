@@ -201,8 +201,9 @@ function restore(snap) {
   changed();
   updateChrome();
 }
-function undo() { if (!S.h.undo.length) return; S.h.redo.push(snapshot()); restore(S.h.undo.pop()); }
-function redo() { if (!S.h.redo.length) return; S.h.undo.push(snapshot()); restore(S.h.redo.pop()); }
+function nudge(btn) { btn.classList.remove('nudge'); void btn.offsetWidth; btn.classList.add('nudge'); }
+function undo() { if (!S.h.undo.length) return; S.h.redo.push(snapshot()); restore(S.h.undo.pop()); nudge(R.undo); }
+function redo() { if (!S.h.redo.length) return; S.h.undo.push(snapshot()); restore(S.h.redo.pop()); nudge(R.redo); }
 
 // ---------- View / canvas layout ----------
 function stageRect() { return R.stage.getBoundingClientRect(); }
@@ -991,7 +992,12 @@ function setTool(tool) {
   if (S && S.tool === 'lasso' && tool !== 'lasso') clearSelection();
   if (S) S.tool = tool;
   settings.tool = tool; saveSettings();
-  $$('#tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+  $$('#tools [data-tool]').forEach(b => {
+    const on = b.dataset.tool === tool;
+    b.classList.toggle('on', on);
+    if (on) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+  });
+  if (R.stage) R.stage.className = 'stage tool-' + tool;
   buildOptions();
   if (S && S.page) renderTexts();
 }

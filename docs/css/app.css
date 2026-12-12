@@ -232,3 +232,93 @@ svg { width: 22px; height: 22px; display: block; }
   .libbar .btn span { display: none; }
   .searchbox { order: 9; width: 100%; }
 }
+
+/* ===================== Micro-interactions =====================
+   Small, quick feedback that never moves the page you're writing on.
+   Hover effects only apply with a trackpad/mouse; everything turns off with Reduce Motion. */
+:root { --ease-out: cubic-bezier(.2, .8, .2, 1); --ease-spring: cubic-bezier(.3, 1.4, .5, 1); }
+
+/* Smooth theme switching on the app's surfaces (not the canvas) */
+body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, .popover, .chip, .btn, .card-title, .card-date, .searchbox {
+  transition: background-color .3s ease, border-color .3s ease, color .3s ease;
+}
+
+/* Buttons, tools, swatches: quick press feedback for fingers */
+.icon-btn, .btn, .chip, .tool, .lbl-btn, .swatch, .size, .mini, .sheet-item, .theme-card, .tpl, .close-x, .card-more, .seg button {
+  transition: transform .16s var(--ease-spring), background-color .2s ease, color .2s ease, box-shadow .2s ease, opacity .2s ease;
+  -webkit-user-select: none; user-select: none;
+}
+.icon-btn:active, .btn:active, .chip:active, .tool:active, .lbl-btn:active:not(:disabled), .size:active, .mini:active,
+.theme-card:active, .tpl:active, .close-x:active, .card-more:active, .seg button:active { transform: scale(.93); }
+.swatch:active { transform: scale(.88); }
+.sheet-item:active { transform: scale(.98); }
+
+/* Hover swell (trackpad / mouse only) */
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn:hover, .tool:hover, .lbl-btn:hover:not(:disabled), .size:hover, .mini:hover, .close-x:hover, .card-more:hover { transform: scale(1.08); }
+  .tool:hover:not(.on), .lbl-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+  .swatch:hover { transform: scale(1.15); }
+  .btn:hover, .chip:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(0,0,0,.08); }
+  .btn.primary:hover { box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .theme-card:hover, .tpl:hover { transform: translateY(-2px); }
+  .sheet-item:hover .sheet-icon { transform: scale(1.08); }
+  .card:hover .cover { transform: translateY(-4px) rotate(-.6deg); box-shadow: 0 14px 30px rgba(0,0,0,.18); }
+  .thumb:hover .thumb-img { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(0,0,0,.18); }
+}
+.sheet-icon { transition: transform .18s var(--ease-spring); }
+
+/* Notebook covers lift and settle */
+.cover { transition: transform .25s var(--ease-out), box-shadow .25s ease; }
+.card:active .cover { transform: scale(.97); }
+.thumb-img { transition: transform .2s var(--ease-out), box-shadow .2s ease, border-color .2s ease; }
+
+/* Library cards fade in, slightly staggered */
+@keyframes cardIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.grid.intro .card { animation: cardIn .35s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 25ms); }
+
+/* Selected tool pops when chosen */
+@keyframes toolPop { 0% { transform: scale(.9); } 55% { transform: scale(1.1); } 100% { transform: scale(1); } }
+.tool.pop svg { animation: toolPop .28s var(--ease-out); }
+
+/* Undo / redo give a little directional nudge */
+@keyframes nudgeL { 40% { transform: translateX(-3px) rotate(-8deg); } }
+@keyframes nudgeR { 40% { transform: translateX(3px) rotate(8deg); } }
+#undoBtn.nudge svg { animation: nudgeL .3s var(--ease-out); }
+#redoBtn.nudge svg { animation: nudgeR .3s var(--ease-out); }
+
+/* Chosen color swatch: ring grows in */
+@keyframes ringIn { from { box-shadow: 0 0 0 0 var(--accent); } to { box-shadow: 0 0 0 2px var(--accent); } }
+.swatch.on { animation: ringIn .2s var(--ease-out); }
+
+/* Tool options row: contents fade in when switching tools */
+@keyframes optsIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.ed-opts > * { animation: optsIn .2s var(--ease-out) both; }
+
+/* Panels slide in */
+@keyframes panelIn { from { transform: translateX(-16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes barIn { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.pages-panel:not([hidden]) { animation: panelIn .22s var(--ease-out); }
+.audio-bar:not([hidden]) { animation: barIn .22s var(--ease-out); }
+.sel-menu:not([hidden]) { animation: barIn .18s var(--ease-out); }
+.install-hint { animation: barIn .3s var(--ease-out); }
+
+/* Lasso selection gently breathes so it's easy to spot */
+@keyframes selPulse { 50% { background: color-mix(in srgb, var(--accent) 11%, transparent); } }
+.selbox { animation: selPulse 1.8s ease-in-out infinite; }
+
+/* Drawing cursor for trackpad/mouse users */
+@media (pointer: fine) {
+  .stage { cursor: crosshair; }
+  .stage.tool-lasso { cursor: default; }
+  .stage.tool-text { cursor: text; }
+  .stage.tool-eraser { cursor: cell; }
+}
+
+/* Keyboard focus ring */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.textbox:focus-visible, .field:focus-visible { outline: none; }
+
+/* Respect "Reduce Motion" in iPad settings */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
