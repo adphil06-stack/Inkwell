@@ -73,7 +73,7 @@ export function newPage(notebookId, template = 'lined', paperColor = 'white', w 
 
 export async function createNotebook({ title, cover, template, paperColor, folderId = null, pages = null }) {
   const nb = {
-    id: uid(), title: title || 'Untitled', cover: cover || '#3b6ea8', template, paperColor,
+    id: uid(), title: title || 'Untitled', cover: cover || '#e8a385', template, paperColor,
     folderId, created: Date.now(), updated: Date.now(), pageIds: [], thumb: null,
   };
   const list = pages || [newPage(nb.id, template, paperColor)];

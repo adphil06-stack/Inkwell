@@ -90,7 +90,7 @@ svg { width: 22px; height: 22px; display: block; }
 .grid { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 20px 40px; display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 26px 20px; align-content: start; }
 .card { text-align: left; display: flex; flex-direction: column; gap: 8px; cursor: pointer; }
-.cover { aspect-ratio: 0.72; border-radius: 6px 12px 12px 6px; background: var(--cover, #3b6ea8); position: relative; overflow: hidden; box-shadow: var(--shadow); }
+.cover { aspect-ratio: 0.72; border-radius: 6px 12px 12px 6px; background: var(--cover, #e8a385); position: relative; overflow: hidden; box-shadow: var(--shadow); }
 .cover::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; background: rgba(0,0,0,.18); z-index: 1; }
 .cover img { position: absolute; inset: 8px 8px 8px 16px; width: calc(100% - 24px); height: calc(100% - 16px); object-fit: cover; object-position: top; border-radius: 3px; }
 .cover.new { background: var(--panel); border: 2px dashed var(--line); box-shadow: none; display: grid; place-items: center; color: var(--muted); }

@@ -7,7 +7,13 @@ import { openEditor, settings, saveSettings } from './editor.js';
 import { themePicker, applyTheme, fontPicker, applyFont, withReveal } from './theme.js';
 import { $, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile } from './ui.js';
 
-const COVERS = ['#3b6ea8', '#c0504d', '#4f8a5b', '#8064a2', '#d98b2b', '#2f3b4c', '#c76b98', '#3a9a9a'];
+// Pastel cover colors (same soft style as the pen palette).
+const COVERS = ['#e8a385', '#ee9a96', '#f2c48d', '#e8d58a', '#a7c9a2', '#9fd0b3', '#8fd0d6', '#8fb3e8', '#c3a9ea', '#ee9cc2', '#a9aeb7', '#8a93a7'];
+// Each theme's default cover color.
+const THEME_COVER = { paper: '#e8a385', classic: '#8fb3e8', auto: '#8fb3e8', forest: '#a7c9a2', lavender: '#c3a9ea', graphite: '#a9aeb7', midnight: '#8fb3e8', ocean: '#8fd0d6' };
+const themeCover = () => THEME_COVER[settings.theme || 'paper'] || COVERS[0];
+// Old bold covers become their pastel version.
+const OLD_COVERS = { '#3b6ea8': '#8fb3e8', '#c0504d': '#ee9a96', '#4f8a5b': '#9fd0b3', '#8064a2': '#c3a9ea', '#d98b2b': '#f2c48d', '#2f3b4c': '#8a93a7', '#c76b98': '#ee9cc2', '#3a9a9a': '#8fd0d6' };
 // Library is layered: the top level ("Notebooks") shows folders plus notebooks that aren't in a folder.
 // Tap a folder to go inside it. state.folder is the folder you're in (null = top level).
 let state = { folder: null, query: '', sort: 'recent', intro: true, nav: null };
@@ -30,6 +36,7 @@ const pathLabel = (folders, id) => (id ? pathTo(folders, id).map(f => f.name).jo
 export async function renderLibrary() {
   const [notebooks, folders] = await Promise.all([db.all('notebooks'), db.all('folders')]);
   for (const f of folders) if (f.parentId === undefined) f.parentId = null;
+  for (const nb of notebooks) if (OLD_COVERS[nb.cover]) { nb.cover = OLD_COVERS[nb.cover]; db.put('notebooks', nb); }
   if (state.folder && !folders.some(f => f.id === state.folder)) state.folder = null;
   renderCrumbs(folders);
 
@@ -423,7 +430,7 @@ function moveTo({ kind, item }, folders, anchor) {
 function coverPicker(nb) {
   const row = el('div', { class: 'row wrap' });
   const m = custom([el('h3', {}, 'Cover color'), row]);
-  for (const c of COVERS) row.append(el('button', { class: 'swatch big', style: `--c:${c}`, onclick: async () => { nb.cover = c; await db.put('notebooks', nb); m.close(); renderLibrary(); } }));
+  for (const c of COVERS) row.append(el('button', { class: 'swatch big' + (c === nb.cover ? ' on' : ''), style: `--c:${c}`, onclick: async () => { nb.cover = c; await db.put('notebooks', nb); m.close(); renderLibrary(); } }));
 }
 
 async function exportNb(nb) {
@@ -438,7 +445,7 @@ async function exportNb(nb) {
 }
 
 function newNotebookDialog() {
-  let cover = COVERS[0], template = 'lined', paper = 'white';
+  let cover = themeCover(), template = 'lined', paper = 'white';   // cover starts as the theme's color
   const title = el('input', { class: 'field', type: 'text', placeholder: 'Notebook title', value: '' });
   const covers = el('div', { class: 'row wrap' });
   const grid = el('div', { class: 'tpl-grid' });
@@ -482,7 +489,7 @@ async function importFlow() {
     try {
       const { pages, title } = await importFile(file, (i, n, msg) => pr.set(msg || `${file.name}: page ${i} of ${n}…`));
       last = await createNotebook({
-        title, cover: COVERS[Math.floor(Math.random() * COVERS.length)],
+        title, cover: themeCover(),
         template: 'blank', paperColor: 'white', folderId: null, pages,   // imports start in the top level too
       });
       made++;
