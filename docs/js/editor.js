@@ -7,6 +7,7 @@ import {
 import { renderPageCanvas, bgURL, exportPDF, shareOrDownload } from './export.js';
 import { Recorder, fmtTime } from './audio.js';
 import { importFile, IMPORT_ACCEPT } from './slides.js';
+import { planCleanup } from './refine.js';
 import { themePicker, applyTheme, fontPicker, applyFont, withReveal } from './theme.js';
 import { $, $$, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile, colorPicker } from './ui.js';
 
@@ -21,6 +22,7 @@ const DEFAULTS = {
   tilt: true,              // tilting the Pencil shades (Pencil style) / widens (Brush)
   hoverDot: true,          // preview dot under a hovering Pencil / trackpad pointer
   edgeArrows: true,        // tap arrows on the screen edges to turn pages
+  cleanup: false,          // tidy handwriting (baseline, size, spacing) after you pause
   tool: 'pen',
   tools: {
     pen: { color: '#000000', size: 5, style: 'ballpoint' },
@@ -513,7 +515,7 @@ function penPoint(x, y, ev) {
 }
 
 function beginTool(e) {
-  R.stage.classList.add('writing'); clearTimeout(S.writingT);
+  R.stage.classList.add('writing'); clearTimeout(S.writingT); clearTimeout(S.cleanT);
   const [x, y] = toPage(e);
   S.drawPointer = e.pointerId; S.drawType = e.pointerType;
   const t = settings.tools;
@@ -674,6 +676,55 @@ function commitStroke(ptr) {
   R.inkCtx.setTransform(S.r, 0, 0, S.r, 0, 0);
   drawStroke(R.inkCtx, c);
   changed();
+  if (settings.cleanup && S.tool === 'pen' && !c.crisp) queueCleanup(c.id);
+}
+
+// ---------- Handwriting cleanup ----------
+// After a short pause, the lines you just wrote on glide into a tidier layout. One Undo puts them back.
+function queueCleanup(id) {
+  if (S.cleanPage !== S.page) { S.cleanIds = new Set(); S.cleanPage = S.page; }
+  S.cleanIds.add(id);
+  clearTimeout(S.cleanT);
+  S.cleanT = setTimeout(() => {
+    if (S.mode || S.cleanPage !== S.page) return;
+    const ids = S.cleanIds; S.cleanIds = new Set();
+    cleanupHandwriting(ids);
+  }, 1100);
+}
+function cleanupHandwriting(ids = null) {
+  const plan = planCleanup(S.page.strokes, ids);
+  if (!plan.size) return 0;
+  pushUndo();
+  const from = new Map([...plan.keys()].map(s => [s, s.points]));
+  const set = t => {
+    const e = t < 1 ? 1 - Math.pow(1 - t, 3) : 1;
+    for (const [s, to] of plan) {
+      const a = from.get(s);
+      s.points = t >= 1 ? to : to.map((q, i) => [a[i][0] + (q[0] - a[i][0]) * e, a[i][1] + (q[1] - a[i][1]) * e, ...q.slice(2)]);
+      s.bbox = computeBBox(s.points); invalidateStroke(s);
+    }
+    renderInk();
+  };
+  const finish = () => {
+    for (const s of plan.keys()) {
+      s.points = s.points.map(roundPoint); s.bbox = computeBBox(s.points); s.tidy = 1;
+      const reach = strokeReach(s); if (reach > s.size) s.reach = Math.round(reach * 10) / 10; else delete s.reach;
+      invalidateStroke(s);
+    }
+    renderInk(); changed();
+  };
+  const page = S.page;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { set(1); finish(); return plan.size; }
+  const t0 = performance.now(), dur = 320;
+  const step = now => {
+    if (S.page !== page) { set(1); return; }
+    const t = Math.min(1, (now - t0) / dur);
+    if (S.mode === 'draw' && t < 1) { set(1); finish(); return; }
+    set(t);
+    if (t < 1) requestAnimationFrame(step); else finish();
+  };
+  requestAnimationFrame(step);
+  return plan.size;
 }
 
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
@@ -1403,6 +1454,10 @@ function moreMenu(anchor) {
         el('h4', {}, 'Font'),
         fontPicker(settings.font || 'system', id => { settings.font = id; saveSettings(); applyFont(id); })]);
       m.box.classList.add('wide');
+    } },
+    { label: 'Clean up handwriting on this page', icon: 'pen', fn: () => {
+      clearTimeout(S.cleanT);
+      if (!cleanupHandwriting()) toast('Your handwriting on this page already looks tidy');
     } },
     { label: 'Rename notebook', icon: 'rename', fn: rename },
     { label: 'Clear this page', icon: 'trash', danger: true, fn: async () => {
