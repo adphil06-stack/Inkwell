@@ -16,7 +16,8 @@ const themeCover = () => THEME_COVER[settings.theme || 'paper'] || COVERS[0];
 const OLD_COVERS = { '#3b6ea8': '#8fb3e8', '#c0504d': '#ee9a96', '#4f8a5b': '#9fd0b3', '#8064a2': '#c3a9ea', '#d98b2b': '#f2c48d', '#2f3b4c': '#8a93a7', '#c76b98': '#ee9cc2', '#3a9a9a': '#8fd0d6' };
 // Library is layered: the top level ("Notebooks") shows folders plus notebooks that aren't in a folder.
 // Tap a folder to go inside it. state.folder is the folder you're in (null = top level).
-let state = { folder: null, query: '', sort: 'recent', intro: true, nav: null };
+// state.sel is null, or while selecting, the Set of selected cards ('n:<id>' notebooks, 'f:<id>' folders).
+let state = { folder: null, query: '', sort: 'recent', intro: true, nav: null, sel: null };
 
 // ---------- folder helpers ----------
 const pathTo = (folders, id) => {           // [root…id] folder objects
@@ -75,6 +76,7 @@ export async function renderLibrary() {
     }
   }
   $('#emptyHint').hidden = notebooks.length > 0 || !!state.folder || !!q;
+  drawSelection();
 }
 
 function goFolder(id, dir) {
@@ -103,7 +105,13 @@ function renderCrumbs(folders) {
     }));
   });
   bar.append(el('span', { class: 'grow' }));
-  bar.append(el('button', { class: 'chip ghost', onclick: newFolder, html: icons.plus + '<span>Folder</span>' }));
+  if (state.sel) {
+    bar.append(el('button', { class: 'chip', id: 'selAll', onclick: toggleAll }, 'Select all'));
+    bar.append(el('button', { class: 'chip on', id: 'selDone', onclick: () => setSelecting(false) }, 'Done'));
+    return;
+  }
+  bar.append(el('button', { class: 'chip ghost', id: 'selStart', onclick: () => setSelecting(true), html: icons.check + '<span>Select</span>' }));
+  bar.append(el('button', { class: 'chip ghost', id: 'addFolder', onclick: newFolder, html: icons.plus + '<span>Folder</span>' }));
 }
 const escapeHTML = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -113,7 +121,7 @@ function notebookCard(nb, folders, showPath = false) {
   if (nb.thumb) cover.append(el('img', { src: nb.thumb, alt: '', draggable: 'false' }));
   const more = el('button', { class: 'card-more', html: icons.more, 'aria-label': 'Notebook options', onclick: e => { e.stopPropagation(); notebookMenu(nb, folders, e.currentTarget); } });
   const sub = `${nb.pageIds.length} page${nb.pageIds.length === 1 ? '' : 's'} · ${relTime(nb.updated)}`;
-  const card = el('div', { class: 'card', role: 'button', tabindex: 0 }, [
+  const card = el('div', { class: 'card', role: 'button', tabindex: 0, 'data-key': 'n:' + nb.id }, [
     cover,
     el('div', { class: 'card-meta' }, [
       el('div', {}, [
@@ -123,7 +131,7 @@ function notebookCard(nb, folders, showPath = false) {
       more,
     ]),
   ]);
-  card.addEventListener('click', () => { if (card.dataset.dragged) return; open(nb.id, card); });
+  card.addEventListener('click', () => { if (card.dataset.dragged) return; if (state.sel) { toggleCard(card); return; } open(nb.id, card); });
   makeDraggable(card, { kind: 'notebook', item: nb, folders });
   return card;
 }
@@ -143,14 +151,14 @@ function folderCard(f, folders, notebooks, showPath = false) {
   const more = el('button', { class: 'card-more', html: icons.more, 'aria-label': 'Folder options', onclick: e => { e.stopPropagation(); folderMenu(f, folders, e.currentTarget); } });
   const parts = [`${nbs.length} notebook${nbs.length === 1 ? '' : 's'}`];
   if (subCount) parts.push(`${subCount} folder${subCount === 1 ? '' : 's'}`);
-  const card = el('div', { class: 'card folder-card', role: 'button', tabindex: 0, 'data-folder-id': f.id }, [
+  const card = el('div', { class: 'card folder-card', role: 'button', tabindex: 0, 'data-folder-id': f.id, 'data-key': 'f:' + f.id }, [
     art,
     el('div', { class: 'card-meta' }, [
       el('div', {}, [el('div', { class: 'card-title' }, f.name), el('div', { class: 'card-date' }, showPath ? `${pathLabel(folders, f.parentId)} · ${parts.join(' · ')}` : parts.join(' · '))]),
       more,
     ]),
   ]);
-  card.addEventListener('click', () => { if (card.dataset.dragged) return; state.query = ''; $('#search').value = ''; goFolder(f.id, 'in'); });
+  card.addEventListener('click', () => { if (card.dataset.dragged) return; if (state.sel) { toggleCard(card); return; } state.query = ''; $('#search').value = ''; goFolder(f.id, 'in'); });
   makeDraggable(card, { kind: 'folder', item: f, folders });
   return card;
 }
@@ -165,6 +173,7 @@ function makeDraggable(card, { kind, item, folders }) {
   if (kind === 'folder') blocked.add(item.id);
 
   card.addEventListener('pointerdown', e => {
+    if (state.sel) return;   // selecting: taps pick cards, nothing drags
     if (e.target.closest('.card-more') || (e.pointerType === 'mouse' && e.button !== 0)) return;
     start = { x: e.clientX, y: e.clientY, id: e.pointerId, type: e.pointerType };
     if (e.pointerType !== 'mouse') {
@@ -348,6 +357,126 @@ function relTime(t) {
   if (d < 3600) return Math.floor(d / 60) + ' min ago';
   if (d < 86400) return Math.floor(d / 3600) + ' hr ago';
   return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d > 300 * 86400 ? 'numeric' : undefined });
+}
+
+// ---------- select several at once ----------
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const visibleCards = () => [...document.querySelectorAll('#grid .card[data-key]')];
+function setSelecting(on) {
+  state.sel = on ? new Set() : null;
+  state.intro = false;
+  return renderLibrary();
+}
+function toggleCard(card) {
+  const k = card.dataset.key;
+  if (!state.sel.delete(k)) state.sel.add(k);
+  drawSelection();
+}
+function toggleAll() {
+  const keys = visibleCards().map(c => c.dataset.key);
+  state.sel = new Set(state.sel.size === keys.length ? [] : keys);
+  drawSelection();
+}
+function drawSelection() {
+  const on = !!state.sel, cards = visibleCards(), bar = $('#selBar');
+  $('#library').classList.toggle('selecting', on);
+  bar.classList.toggle('show', on);
+  bar.inert = !on;
+  const start = $('#selStart');
+  if (start) start.hidden = !cards.length;
+  if (!on) { cards.forEach(c => c.removeAttribute('aria-pressed')); return; }
+  // Only what's on screen can stay selected, so nothing out of sight is ever changed or deleted.
+  const shown = new Set(cards.map(c => c.dataset.key));
+  for (const k of [...state.sel]) if (!shown.has(k)) state.sel.delete(k);
+  for (const c of cards) {
+    const sel = state.sel.has(c.dataset.key);
+    c.classList.toggle('selected', sel);
+    c.setAttribute('aria-pressed', sel);
+    const art = c.querySelector('.cover, .folder-art');
+    if (!art.querySelector('.sel-check')) art.append(el('span', { class: 'sel-check', html: icons.check }));
+  }
+  const n = state.sel.size, notebooks = [...state.sel].filter(k => k[0] === 'n').length;
+  $('#selAll').textContent = n && n === cards.length ? 'Select none' : 'Select all';
+  bar.querySelector('.sel-count').textContent = n ? `${n} selected` : 'Tap items to select';
+  bar.querySelectorAll('button').forEach(b => { b.disabled = b.dataset.act === 'copy' ? !notebooks : !n; });
+}
+// Fresh copies of the selected notebooks and folders.
+async function selected() {
+  const [nbs, fs] = await Promise.all([db.all('notebooks'), db.all('folders')]);
+  return { folders: fs, ns: nbs.filter(n => state.sel.has('n:' + n.id)), fs: fs.filter(f => state.sel.has('f:' + f.id)) };
+}
+const describe = ({ ns, fs }) => [ns.length && plural(ns.length, 'notebook'), fs.length && plural(fs.length, 'folder')].filter(Boolean).join(' and ');
+async function runBulk(message, work) {
+  const pr = progress(message);
+  let error = null;
+  try { await work(pr); } catch (e) { error = e; }
+  pr.close();
+  await setSelecting(false);
+  if (error) toast('Something went wrong: ' + error.message, 4000);
+  return !error;
+}
+async function bulkMove(anchor) {
+  const picked = await selected(), { ns, fs, folders } = picked;
+  const blocked = new Set();   // a folder can't go inside itself
+  for (const f of fs) { blocked.add(f.id); descendants(folders, f.id).forEach(id => blocked.add(id)); }
+  const move = async dest => {
+    const ok = await runBulk('Moving…', async () => {
+      for (const n of ns) { n.folderId = dest; await db.put('notebooks', n); }
+      for (const f of fs) { f.parentId = dest; await db.put('folders', f); }
+    });
+    if (ok) toast(`Moved ${describe(picked)} to ${pathLabel(folders, dest)}`);
+  };
+  const opts = folders.filter(f => !blocked.has(f.id)).map(f => ({ f, label: pathLabel(folders, f.id) })).sort((a, b) => a.label.localeCompare(b.label));
+  actions(`Move ${plural(ns.length + fs.length, 'item')} to…`, [
+    { label: 'Notebooks (top level)', icon: 'pages', fn: () => move(null) },
+    ...opts.map(({ f, label }) => ({ label, icon: 'folder', fn: () => move(f.id) })),
+    { label: 'New folder here…', icon: 'plus', fn: async () => {
+      const name = await prompt('New folder');
+      if (!name) return;
+      const f = { id: uid(), name, parentId: state.folder, created: Date.now() };
+      await db.put('folders', f);
+      folders.push(f);
+      await move(f.id);
+    } },
+  ], anchor);
+}
+async function bulkColor() {
+  const picked = await selected(), { ns, fs } = picked;
+  const row = el('div', { class: 'row wrap' });
+  const set = async c => {   // null = match the theme
+    m.close();
+    const ok = await runBulk('Changing color…', async () => {
+      for (const n of ns) { n.cover = c || themeCover(); await db.put('notebooks', n); }
+      for (const f of fs) { if (c) f.color = c; else delete f.color; await db.put('folders', f); }
+    });
+    if (ok) toast(`Changed the color of ${describe(picked)}`);
+  };
+  const m = custom([el('h3', {}, `Color for ${describe(picked)}`), row, el('div', { class: 'row' }, [el('button', { class: 'chip match-theme', onclick: () => set(null) }, 'Match theme')])]);
+  for (const c of COVERS) row.append(el('button', { class: 'swatch big', style: `--c:${c}`, onclick: () => set(c) }));
+}
+async function bulkCopy() {
+  const { ns } = await selected();
+  if (await runBulk('Duplicating…', async pr => { for (let i = 0; i < ns.length; i++) { pr.set(`Duplicating ${i + 1} of ${ns.length}…`); await duplicateNotebook(ns[i].id); } })) toast(`Duplicated ${plural(ns.length, 'notebook')}`);
+}
+async function bulkDelete() {
+  const picked = await selected(), { ns, fs } = picked;
+  const notes = [ns.length && "Deleted notebooks can't be recovered.", fs.length && `Anything else inside the ${fs.length === 1 ? 'folder is' : 'folders is'} kept and moves up a level.`].filter(Boolean).join(' ');
+  if (!(await confirm(`Delete ${describe(picked)}? ${notes}`))) return;
+  await Promise.all(visibleCards().filter(c => state.sel.has(c.dataset.key)).map(vanish));
+  const ok = await runBulk('Deleting…', async () => {
+    for (const n of ns) await deleteNotebook(n.id);
+    for (const f of fs) await removeFolder(await db.get('folders', f.id));   // re-read: its parent may have just been deleted
+  });
+  if (ok) toast(`Deleted ${describe(picked)}`);
+}
+function bindSelection() {
+  const bar = $('#selBar');
+  const button = (act, icon, label, fn, cls = '') => el('button', { class: 'sel-act ' + cls, 'data-act': act, html: icons[icon] + `<span>${label}</span>`, onclick: e => fn(e.currentTarget) });
+  bar.append(el('span', { class: 'sel-count', 'aria-live': 'polite' }),
+    button('move', 'folder', 'Move', bulkMove), button('color', 'palette', 'Color', bulkColor),
+    button('copy', 'copy', 'Duplicate', bulkCopy), button('delete', 'trash', 'Delete', bulkDelete, 'danger'));
+  for (const id of ['#newBtn', '#importBtn']) $(id).addEventListener('click', () => { if (state.sel) setSelecting(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && state.sel && !document.querySelector('.modal, .popover')) setSelecting(false); });
 }
 
 // ---------- folders ----------
@@ -632,6 +761,7 @@ function changeIconGuide() {
 }
 
 export function bindLibrary() {
+  bindSelection();
   $('#newBtn').innerHTML = icons.plus + '<span>New</span>';
   $('#newBtn').onclick = newNotebookDialog;
   $('#importBtn').innerHTML = icons.share + '<span>Import</span>';

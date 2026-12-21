@@ -517,3 +517,24 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 /* Folders with their own color (⋯ → Change folder color) */
 .folder-art.tinted .f-back, .folder-art.tinted .f-back::before { background: color-mix(in srgb, var(--fc) 84%, #000); }
 .folder-art.tinted .f-front, .folder-card.over .tinted .f-front, .folder-card.catching .tinted .f-front { background: var(--fc); color: color-mix(in srgb, var(--fc) 45%, #000); }
+
+/* Select several notebooks and folders */
+.sel-bar { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 30; display: flex; align-items: center; gap: 4px; padding: 8px 10px 8px 20px;
+  border-radius: 22px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.2); white-space: nowrap;
+  transform: translate(-50%, 160%); opacity: 0; pointer-events: none; transition: transform .28s var(--ease-out), opacity .2s ease; }
+.sel-bar.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+.sel-count { font-weight: 600; min-width: 142px; font-variant-numeric: tabular-nums; }
+.sel-act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 72px; height: 52px; border-radius: 13px; font-size: 12px; color: var(--text); transition: opacity .15s ease, background-color .15s ease; }
+.sel-act svg { width: 23px; height: 23px; }
+.sel-act.danger { color: var(--danger); }
+.sel-act:disabled { opacity: .35; }
+.sel-act:not(:disabled):active { background: var(--accent-soft); }
+.selecting .grid { padding-bottom: 130px; }
+.selecting .card-more { visibility: hidden; }
+.selecting .new-card { opacity: .35; pointer-events: none; }
+.sel-check { position: absolute; right: 8px; bottom: 8px; z-index: 3; width: 28px; height: 28px; border-radius: 50%; display: none; place-items: center; background: rgba(255,255,255,.75); border: 2px solid rgba(0,0,0,.35); color: transparent; }
+.selecting .sel-check { display: grid; }
+.sel-check svg, .folder-art .sel-check svg { width: 17px; height: 17px; stroke-width: 3; opacity: 1; }
+.selected .sel-check { background: var(--accent); border-color: #fff; color: #fff; }
+.selected .cover, .selected .folder-art { outline: 3px solid var(--accent); outline-offset: 4px; }
+.selected .folder-art { border-radius: 14px; }

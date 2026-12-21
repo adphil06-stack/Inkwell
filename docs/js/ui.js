@@ -32,6 +32,7 @@ export const icons = {
   fit: P('<path d="M4 9V5a1 1 0 011-1h4M20 9V5a1 1 0 00-1-1h-4M4 15v4a1 1 0 001 1h4M20 15v4a1 1 0 01-1 1h-4"/><rect x="8" y="8" width="8" height="8" rx="1"/>'),
   rename: P('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>'),
   palette: P('<path d="M12 3a9 9 0 100 18c1.2 0 1.8-.9 1.4-2-.5-1.2.3-2.5 1.6-2.5H17a4 4 0 004-4c0-5-4-9.5-9-9.5z"/><circle cx="7.5" cy="11" r="1.3" fill="currentColor"/><circle cx="10.5" cy="7" r="1.3" fill="currentColor"/><circle cx="15.5" cy="7.5" r="1.3" fill="currentColor"/>'),
+  check: P('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   search: P('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/>'),
 };
 
