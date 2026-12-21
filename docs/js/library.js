@@ -4,7 +4,7 @@ import { drawTemplate, TEMPLATES, PAPER_COLORS } from './ink.js';
 import { exportPDF, shareOrDownload } from './export.js';
 import { importFile, IMPORT_ACCEPT } from './slides.js';
 import { openEditor, settings, saveSettings } from './editor.js';
-import { themePicker, applyTheme, fontPicker, applyFont, withReveal } from './theme.js';
+import { themePicker, applyTheme, fontPicker, applyFont, withReveal, themeIcon, iconTheme } from './theme.js';
 import { $, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile } from './ui.js';
 
 // Pastel cover colors (same soft style as the pen palette).
@@ -521,8 +521,9 @@ async function settingsDialog() {
   try { const est = await navigator.storage.estimate(); usage = `Using ${(est.usage / 1048576).toFixed(1)} MB of storage on this device.`; } catch {}
   const backup = el('button', { class: 'btn' }, 'Back up all notebooks');
   const restore = el('button', { class: 'btn' }, 'Restore from backup');
+  const iconImg = el('img', { class: 'app-icon-preview', src: themeIcon(settings.theme || 'paper'), alt: 'App icon for this theme' });
   const themes = themePicker(settings.theme || 'paper', (id, at) => {
-    withReveal(at, () => { settings.theme = id; saveSettings(); applyTheme(id); });
+    withReveal(at, () => { settings.theme = id; saveSettings(); applyTheme(id); iconImg.src = themeIcon(id); });
   });
   const fonts = fontPicker(settings.font || 'system', id => { settings.font = id; saveSettings(); applyFont(id); });
   const m = custom([
@@ -531,6 +532,11 @@ async function settingsDialog() {
     themes,
     el('h4', {}, 'Font'),
     fonts,
+    el('h4', {}, 'Home Screen icon'),
+    el('div', { class: 'row app-icon-row' }, [iconImg, el('div', {}, [
+      el('p', { class: 'small' }, 'Each theme has its own icon. iPad keeps the icon from when Inkwell was added to the Home Screen, so to switch it, add Inkwell again — your notebooks come along with a backup.'),
+      el('button', { class: 'btn', onclick: () => changeIconGuide() }, 'Change Home Screen icon…'),
+    ])]),
     el('h4', {}, 'Apple Pencil'),
     check('pressure', 'Pressure sensitivity — press harder for thicker, darker lines'),
     check('tilt', 'Tilt shading — lean the Pencil over to shade (Pencil and Brush pens)'),
@@ -561,9 +567,57 @@ async function settingsDialog() {
   restore.onclick = async () => {
     const f = await pickFile('application/json,.json');
     if (!f) return;
-    try { const n = await importBackup(f); m.close(); toast(`Restored ${n} notebook${n === 1 ? '' : 's'}`); renderLibrary(); }
+    try { const n = await restoreBackupFile(f); m.close(); toast(`Restored ${n} notebook${n === 1 ? '' : 's'}`); renderLibrary(); }
     catch (e) { toast('Restore failed: ' + e.message, 4000); }
   };
+}
+
+// Restore notebooks, and the settings saved with them (pens, toggles, font). The theme stays as it is here,
+// so it keeps matching this copy's Home Screen icon.
+async function restoreBackupFile(f) {
+  const { count, settings: saved } = await importBackup(f);
+  if (saved && typeof saved === 'object') {
+    const theme = settings.theme;
+    Object.assign(settings, saved, { theme });
+    saveSettings();
+    applyFont(settings.font || 'system');
+  }
+  return count;
+}
+
+// Step-by-step: give the Home Screen app the current theme's icon without losing anything.
+function changeIconGuide() {
+  const id = settings.theme || 'paper';
+  const link = `${location.origin}${location.pathname}?theme=${iconTheme(id)}`;
+  const step = (n, title, body, action) => el('li', { class: 'icon-step' }, [
+    el('span', { class: 'num' }, String(n)),
+    el('div', {}, [el('b', {}, title), el('p', { class: 'small' }, body), action || ''].filter(Boolean)),
+  ]);
+  const backupBtn = el('button', { class: 'btn primary' }, 'Back up now');
+  backupBtn.onclick = async () => {
+    const pr = progress('Creating backup…');
+    try { const blob = await exportBackup(); pr.close(); await shareOrDownload(blob, `Inkwell backup ${new Date().toISOString().slice(0, 10)}.json`); }
+    catch (e) { pr.close(); toast('Backup failed: ' + e.message, 4000); }
+  };
+  const copyBtn = el('button', { class: 'btn' }, 'Copy link');
+  copyBtn.onclick = async () => {
+    try { await navigator.clipboard.writeText(link); toast('Link copied'); }
+    catch { prompt('Copy this link', link); }
+  };
+  const m = custom([
+    el('h3', {}, 'Change Home Screen icon'),
+    el('div', { class: 'row app-icon-row' }, [el('img', { class: 'app-icon-preview', src: themeIcon(id, '512'), alt: '' }),
+      el('p', { class: 'small' }, 'This is the icon for your current theme. Your current Inkwell stays untouched until the very last step, so nothing can get lost.')]),
+    el('ol', { class: 'icon-steps' }, [
+      step(1, 'Back up your notebooks', 'Save the file to Files or iCloud Drive.', backupBtn),
+      step(2, 'Copy the link for this icon', link, copyBtn),
+      step(3, 'Add the new Inkwell', 'Open Safari, paste the link, then tap Share → Add to Home Screen. A second Inkwell appears with the new icon.'),
+      step(4, 'Bring your notebooks over', 'Open the new Inkwell → Settings → Restore from backup, and pick the file from step 1.'),
+      step(5, 'Remove the old one', 'Once everything is there, press and hold the old icon and delete it. (Deleting a Home Screen app also deletes the notes stored inside it, which is why the backup comes first.)'),
+    ]),
+    el('div', { class: 'row end' }, [el('button', { class: 'btn', onclick: () => m.close() }, 'Done')]),
+  ]);
+  m.box.classList.add('wide');
 }
 
 export function bindLibrary() {

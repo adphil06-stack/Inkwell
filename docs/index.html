@@ -10,13 +10,26 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Inkwell">
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/favicon.png?v=2">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
+  <link id="appManifest" rel="manifest" href="manifest.webmanifest">
+  <link id="appFavicon" rel="icon" href="icons/favicon.png?v=2">
+  <link id="appTouchIcon" rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/fonts.css">
   <script>
-    try { var t = (JSON.parse(localStorage.getItem('inkwell.settings')) || {}).theme || 'paper';
+    // ?theme=forest picks the theme (and Home Screen icon) for a fresh install, so "Add to Home Screen"
+    // from that link gets the matching icon.
+    try {
+      var THEMES = ['auto','classic','paper','forest','lavender','graphite','midnight','ocean'];
+      var q = new URLSearchParams(location.search).get('theme');
+      if (THEMES.indexOf(q) < 0) q = null;
+      var saved = JSON.parse(localStorage.getItem('inkwell.settings') || 'null');
+      if (q && !saved) localStorage.setItem('inkwell.settings', JSON.stringify({ theme: q }));
+      var it = q || (saved && saved.theme) || 'paper'; if (it === 'auto') it = 'classic';
+      document.getElementById('appManifest').href = 'manifest-' + it + '.webmanifest';
+      document.getElementById('appFavicon').href = 'icons/themes/' + it + '-fav.png';
+      document.getElementById('appTouchIcon').href = 'icons/themes/' + it + '-apple.png';
+    } catch (e) {}
+    try { var t = (q || (JSON.parse(localStorage.getItem('inkwell.settings')) || {}).theme) || 'paper';
       if (t && t !== 'auto') document.documentElement.dataset.theme = t;
       var f = (JSON.parse(localStorage.getItem('inkwell.settings')) || {}).font;
       if (f && f !== 'system') document.documentElement.dataset.font = f; } catch (e) {}

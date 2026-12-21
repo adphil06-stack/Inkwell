@@ -12,7 +12,18 @@ export const THEMES = [
   { id: 'ocean', name: 'Ocean', note: 'Deep blue dark', bar: '#142533', accent: '#3fc1c9', desk: '#091218' },
 ];
 
+// The app icon that goes with a theme (used when Inkwell is added to the Home Screen, and for the browser tab).
+export const iconTheme = id => (!id || id === 'auto') ? 'classic' : id;
+export const themeIcon = (id, size = '192') => `icons/themes/${iconTheme(id)}-${size}.png`;
+export function setAppIcon(id) {
+  const t = iconTheme(id), set = (sel, href) => { const l = document.getElementById(sel); if (l) l.href = href; };
+  set('appManifest', `manifest-${t}.webmanifest`);
+  set('appFavicon', themeIcon(t, 'fav'));
+  set('appTouchIcon', themeIcon(t, 'apple'));
+}
+
 export function applyTheme(id) {
+  setAppIcon(id);
   const root = document.documentElement;
   if (!id || id === 'auto') delete root.dataset.theme; else root.dataset.theme = id;
   const meta = document.querySelector('meta[name="theme-color"]');

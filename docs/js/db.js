@@ -112,6 +112,7 @@ async function dataURLToBlob(url) { return (await fetch(url)).blob(); }
 
 export async function exportBackup() {
   const out = { app: 'inkwell', version: 1, exported: Date.now() };
+  try { out.settings = JSON.parse(localStorage.getItem('inkwell.settings') || 'null'); } catch {}
   for (const s of ['folders', 'notebooks', 'pages', 'audio']) {
     const rows = await db.all(s);
     for (const r of rows) {
@@ -133,5 +134,5 @@ export async function importBackup(file) {
       await db.put(s, r);
     }
   }
-  return (data.notebooks || []).length;
+  return { count: (data.notebooks || []).length, settings: data.settings || null };
 }
