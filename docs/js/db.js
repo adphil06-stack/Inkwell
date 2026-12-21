@@ -67,7 +67,7 @@ export async function requestPersistence() {
 export const PAGE_W = 1240;
 export const PAGE_H = 1754;
 
-export function newPage(notebookId, template = 'lined', paperColor = 'white', w = PAGE_W, h = PAGE_H) {
+export function newPage(notebookId, template = 'blank', paperColor = 'white', w = PAGE_W, h = PAGE_H) {
   return { id: uid(), notebookId, template, paperColor, width: w, height: h, strokes: [], texts: [], images: [], bg: null };
 }
 

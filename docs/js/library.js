@@ -445,7 +445,7 @@ async function exportNb(nb) {
 }
 
 function newNotebookDialog() {
-  let cover = themeCover(), template = 'lined', paper = 'white';   // cover starts as the theme's color
+  let cover = themeCover(), template = 'blank', paper = 'white';   // cover starts as the theme's color
   const title = el('input', { class: 'field', type: 'text', placeholder: 'Notebook title', value: '' });
   const covers = el('div', { class: 'row wrap' });
   const grid = el('div', { class: 'tpl-grid' });
