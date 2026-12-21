@@ -138,7 +138,8 @@ function folderCard(f, folders, notebooks, showPath = false) {
     if (n.thumb) p.append(el('img', { src: n.thumb, alt: '', draggable: 'false' }));
     return p;
   });
-  const art = el('div', { class: 'folder-art' }, [el('div', { class: 'f-back' }), ...peeks, el('div', { class: 'f-front', html: icons.folder })]);
+  // f.color is only set once you pick one; without it the folder follows the theme
+  const art = el('div', f.color ? { class: 'folder-art tinted', style: `--fc:${f.color}` } : { class: 'folder-art' }, [el('div', { class: 'f-back' }), ...peeks, el('div', { class: 'f-front', html: icons.folder })]);
   const more = el('button', { class: 'card-more', html: icons.more, 'aria-label': 'Folder options', onclick: e => { e.stopPropagation(); folderMenu(f, folders, e.currentTarget); } });
   const parts = [`${nbs.length} notebook${nbs.length === 1 ? '' : 's'}`];
   if (subCount) parts.push(`${subCount} folder${subCount === 1 ? '' : 's'}`);
@@ -374,6 +375,7 @@ function folderMenu(f, folders, anchor) {
     { label: 'Open', icon: 'folder', fn: () => goFolder(f.id, 'in') },
     { label: 'Rename folder', icon: 'rename', fn: async () => { const n = await prompt('Rename folder', f.name); if (n) { f.name = n; await db.put('folders', f); renderLibrary(); } } },
     { label: 'Move to…', icon: 'folder', fn: () => moveTo({ kind: 'folder', item: f }, folders, anchor) },
+    { label: 'Change folder color', icon: 'palette', fn: () => folderColorPicker(f) },
     '-',
     { label: 'Delete folder (keeps its notebooks)', icon: 'trash', danger: true, fn: async () => {
       if (!(await confirm(`Delete folder "${f.name}"? Everything inside it moves to ${pathLabel(folders, f.parentId)}.`))) return;
@@ -431,6 +433,15 @@ function coverPicker(nb) {
   const row = el('div', { class: 'row wrap' });
   const m = custom([el('h3', {}, 'Cover color'), row]);
   for (const c of COVERS) row.append(el('button', { class: 'swatch big' + (c === nb.cover ? ' on' : ''), style: `--c:${c}`, onclick: async () => { nb.cover = c; await db.put('notebooks', nb); m.close(); renderLibrary(); } }));
+}
+
+// Same colors as notebook covers, plus "Match theme" to go back to the default.
+function folderColorPicker(f) {
+  const row = el('div', { class: 'row wrap' });
+  const set = async c => { if (c) f.color = c; else delete f.color; await db.put('folders', f); m.close(); renderLibrary(); };
+  const m = custom([el('h3', {}, 'Folder color'), row,
+    el('div', { class: 'row' }, [el('button', { class: 'chip match-theme' + (f.color ? '' : ' on'), onclick: () => set(null) }, 'Match theme')])]);
+  for (const c of COVERS) row.append(el('button', { class: 'swatch big' + (c === f.color ? ' on' : ''), style: `--c:${c}`, onclick: () => set(c) }));
 }
 
 async function exportNb(nb) {

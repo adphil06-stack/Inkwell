@@ -513,3 +513,7 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 .icon-step .num { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 600; font-size: 14px; }
 .icon-step b { display: block; margin-bottom: 2px; }
 .icon-step p { margin: 0 0 6px; word-break: break-word; }
+
+/* Folders with their own color (⋯ → Change folder color) */
+.folder-art.tinted .f-back, .folder-art.tinted .f-back::before { background: color-mix(in srgb, var(--fc) 84%, #000); }
+.folder-art.tinted .f-front, .folder-card.over .tinted .f-front, .folder-card.catching .tinted .f-front { background: var(--fc); color: color-mix(in srgb, var(--fc) 45%, #000); }
