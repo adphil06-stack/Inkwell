@@ -352,6 +352,29 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .textbox:focus-visible, .field:focus-visible { outline: none; }
 
+/* Custom size slider in the tool options row */
+.size-slider { display: flex; align-items: center; gap: 8px; flex: none; margin-left: 2px; }
+.size-slider input[type=range] { -webkit-appearance: none; appearance: none; width: 120px; height: 6px; border-radius: 3px; flex: none;
+  background: linear-gradient(to right, var(--accent) var(--fill, 50%), var(--line) var(--fill, 50%)); outline: none; touch-action: none; }
+.size-slider input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 24px; height: 24px; border-radius: 50%;
+  background: #fff; border: 1px solid rgba(0,0,0,.08); box-shadow: 0 2px 6px rgba(0,0,0,.25); transition: transform .2s cubic-bezier(.3,1.4,.5,1); }
+.size-slider input[type=range]:active::-webkit-slider-thumb { transform: scale(1.18); }
+.size-slider input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: none; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.size-bubble { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 64px; height: 32px; padding: 0 8px; border-radius: 10px; background: var(--bg); }
+.size-preview { display: block; border-radius: 50%; flex: none; transition: width .08s linear, height .08s linear; }
+.size-preview.text { border-radius: 0; color: var(--text); font-weight: 600; line-height: 1; }
+.style-pick { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 8px; }
+.style-pick svg { width: 17px; height: 17px; }
+.style-pick .chev { width: 14px; height: 14px; opacity: .6; }
+@media (max-width: 960px) {
+  .ed-opts { gap: 4px; padding: 6px 10px; }
+  .ed-opts .swatch { width: 25px; height: 25px; }
+  .ed-opts .size { width: 30px; }
+  .size-slider input[type=range] { width: 92px; }
+  .size-bubble { min-width: 54px; padding: 0 6px; }
+}
+.size-num { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 22px; text-align: right; }
+
 /* ===================== Delight pass 2 ===================== */
 /* Sliding highlight behind the selected tool */
 .tool-pill { position: absolute; left: 0; top: 3px; bottom: 3px; border-radius: 11px; background: var(--panel); box-shadow: 0 1px 6px rgba(0,0,0,.14);

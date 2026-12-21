@@ -23,11 +23,11 @@ const DEFAULTS = {
   edgeArrows: true,        // tap arrows on the screen edges to turn pages
   tool: 'pen',
   tools: {
-    pen: { color: '#1d1d1f', size: 5, style: 'ballpoint' },
+    pen: { color: '#4a4a52', size: 5, style: 'ballpoint' },
     highlighter: { color: '#ffe14d', size: 28 },
     eraser: { size: 24 },
-    shape: { color: '#1d1d1f', size: 5 },
-    text: { color: '#1d1d1f', size: 32 },
+    shape: { color: '#4a4a52', size: 5 },
+    text: { color: '#4a4a52', size: 32 },
   },
 };
 export const settings = (() => {
@@ -39,9 +39,20 @@ export const settings = (() => {
 export function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
 
 // 10 everyday colors on the toolbar; the rainbow button opens the full picker.
-const PEN_COLORS = ['#1d1d1f', '#6b6f76', '#1f5fbf', '#2fa8e0', '#2f8f4e', '#d23a3a', '#e07b1a', '#e2b100', '#7d3cc4', '#d63c8a'];
-const HL_COLORS = ['#ffe14d', '#ffb35c', '#ff8fc8', '#ff8a8a', '#c9a7ff', '#8fd3ff', '#7fe8d8', '#8ef0a0', '#d4f27a', '#cfd3d9'];
+// Pastel palette — soft, but still dark enough to read on white paper. The rainbow button opens every color.
+const PEN_COLORS = ['#4a4a52', '#8b93a7', '#7f9cf5', '#6fbfe8', '#6fc7a1', '#ef8a8a', '#f2a964', '#e5c25a', '#ad8ee8', '#ee9cc2'];
+const HL_COLORS = ['#fff3a3', '#ffd6a5', '#ffc6e0', '#ffc2c2', '#e3d3ff', '#cdeaff', '#c8f2ea', '#cdf5d0', '#e9f7b8', '#e6e8ec'];
+// Old bold colors map to their pastel version, so saved choices carry over.
+const OLD_TO_PASTEL = {
+  '#1d1d1f': '#4a4a52', '#6b6f76': '#8b93a7', '#1f5fbf': '#7f9cf5', '#2fa8e0': '#6fbfe8', '#2f8f4e': '#6fc7a1', '#d23a3a': '#ef8a8a',
+  '#e07b1a': '#f2a964', '#e2b100': '#e5c25a', '#7d3cc4': '#ad8ee8', '#d63c8a': '#ee9cc2',
+  '#ffe14d': '#fff3a3', '#ffb35c': '#ffd6a5', '#ff8fc8': '#ffc6e0', '#ff8a8a': '#ffc2c2', '#c9a7ff': '#e3d3ff', '#8fd3ff': '#cdeaff',
+  '#7fe8d8': '#c8f2ea', '#8ef0a0': '#cdf5d0', '#d4f27a': '#e9f7b8', '#cfd3d9': '#e6e8ec',
+};
+for (const conf of Object.values(settings.tools)) if (conf.color && OLD_TO_PASTEL[conf.color]) conf.color = OLD_TO_PASTEL[conf.color];
 const SIZES = { pen: [3, 5, 9], highlighter: [18, 28, 42], eraser: [10, 24, 50], shape: [3, 5, 9], text: [24, 32, 46] };
+// Range of the custom size slider for each tool.
+const SIZE_RANGE = { pen: [1, 30], highlighter: [8, 80], eraser: [6, 140], shape: [1, 30], text: [14, 96] };
 const TOOLS = ['pen', 'highlighter', 'eraser', 'lasso', 'shape', 'text'];
 
 let clipboard = null;
@@ -1157,15 +1168,21 @@ function buildOptions() {
   }
   SIZES[tool].forEach((sz, i) => {
     o.append(el('button', {
-      class: 'size' + (conf.size === sz ? ' on' : ''), onclick: () => setOpt('size', sz), 'aria-label': 'Size ' + (i + 1),
+      class: 'size' + (conf.size === sz ? ' on' : ''), onclick: () => setOpt('size', sz), 'aria-label': 'Size ' + (i + 1), 'data-size': sz,
       html: tool === 'text' ? `<span style="font-size:${12 + i * 4}px">A</span>` : `<i style="width:${6 + i * 6}px;height:${6 + i * 6}px"></i>`,
     }));
   });
+  o.append(sizeSlider(tool, conf));
   if (tool === 'pen') {
+    // Pen style lives in one compact button so the row fits on an iPad in portrait.
     o.append(el('span', { class: 'sep' }));
-    for (const [id, label] of [['ballpoint', 'Ballpoint'], ['fountain', 'Fountain'], ['brush', 'Brush'], ['pencil', 'Pencil']]) {
-      o.append(el('button', { class: 'chip' + (conf.style === id ? ' on' : ''), onclick: () => setOpt('style', id) }, label));
-    }
+    const STYLES = [['ballpoint', 'Ballpoint'], ['fountain', 'Fountain'], ['brush', 'Brush'], ['pencil', 'Pencil']];
+    const cur = STYLES.find(x => x[0] === conf.style) || STYLES[0];
+    const btn = el('button', { class: 'chip style-pick', html: `${icons.pen}<span>${cur[1]}</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>` });
+    btn.onclick = () => actions('Pen style', STYLES.map(([id, label]) => ({
+      label: label + (id === conf.style ? '  ✓' : ''), icon: id === 'pencil' ? 'pen' : id === 'brush' ? 'highlighter' : 'pen', fn: () => setOpt('style', id),
+    })), btn);
+    o.append(btn);
   }
   if (tool === 'shape') o.append(el('span', { class: 'hint' }, 'Draw a rough line, circle, rectangle or triangle.'));
   if (tool === 'text') o.append(el('span', { class: 'hint' }, 'Tap the page to add text.'));
@@ -1187,6 +1204,40 @@ function updateToolInk() {
   pen && pen.style.setProperty('--ink', settings.tools.pen.color);
   hl && hl.style.setProperty('--ink', settings.tools.highlighter.color);
   sh && sh.style.setProperty('--ink', settings.tools.shape.color);
+}
+
+// Custom size: drag for any size in the tool's range. A dot (or "A" for text) previews it live.
+function sizeSlider(tool, conf) {
+  const [min, max] = SIZE_RANGE[tool];
+  const range = el('input', { type: 'range', min, max, step: tool === 'pen' || tool === 'shape' ? 0.5 : 1, value: conf.size, 'aria-label': 'Custom size' });
+  const dot = el('span', { class: 'size-preview' + (tool === 'text' ? ' text' : '') });
+  const num = el('span', { class: 'size-num' });
+  const wrap = el('div', { class: 'size-slider' }, [range, el('span', { class: 'size-bubble' }, [dot, num])]);
+  const paint = () => {
+    const v = +range.value, f = (v - min) / (max - min);
+    range.style.setProperty('--fill', (f * 100).toFixed(1) + '%');
+    num.textContent = v % 1 ? v.toFixed(1) : v;
+    if (tool === 'text') { dot.textContent = 'A'; dot.style.fontSize = Math.round(10 + f * 16) + 'px'; }
+    else {
+      const d = Math.round(3 + f * 19);
+      dot.style.width = dot.style.height = d + 'px';
+      dot.style.background = conf.color || 'var(--muted)';
+      dot.style.opacity = tool === 'highlighter' ? .7 : 1;
+    }
+  };
+  let saveT;
+  range.addEventListener('input', () => {
+    conf.size = +range.value;
+    paint();
+    R.opts.querySelectorAll('.size[data-size]').forEach(b => b.classList.toggle('on', +b.dataset.size === conf.size));
+    applyTextStyle();
+    if (S && S.hover) scheduleLive();
+    clearTimeout(saveT); saveT = setTimeout(saveSettings, 250);
+  });
+  // keep the drag on the slider: don't let it start a stroke or scroll the toolbar
+  range.addEventListener('pointerdown', e => e.stopPropagation());
+  paint();
+  return wrap;
 }
 
 function setOpt(key, value) {
