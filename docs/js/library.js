@@ -8,45 +8,153 @@ import { themePicker, applyTheme, fontPicker, applyFont, withReveal } from './th
 import { $, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile } from './ui.js';
 
 const COVERS = ['#3b6ea8', '#c0504d', '#4f8a5b', '#8064a2', '#d98b2b', '#2f3b4c', '#c76b98', '#3a9a9a'];
-let state = { folder: 'all', query: '', sort: 'recent', intro: true };
+// Library is layered: the top level ("Notebooks") shows folders plus notebooks that aren't in a folder.
+// Tap a folder to go inside it. state.folder is the folder you're in (null = top level).
+let state = { folder: null, query: '', sort: 'recent', intro: true, nav: null };
+
+// ---------- folder helpers ----------
+const pathTo = (folders, id) => {           // [root…id] folder objects
+  const out = [];
+  let f = folders.find(x => x.id === id);
+  while (f) { out.unshift(f); f = folders.find(x => x.id === f.parentId); }
+  return out;
+};
+const descendants = (folders, id) => {       // ids of every folder inside id (any depth)
+  const out = new Set();
+  const walk = pid => folders.filter(f => f.parentId === pid).forEach(f => { out.add(f.id); walk(f.id); });
+  walk(id);
+  return out;
+};
+const pathLabel = (folders, id) => (id ? pathTo(folders, id).map(f => f.name).join(' › ') : 'Notebooks');
 
 export async function renderLibrary() {
   const [notebooks, folders] = await Promise.all([db.all('notebooks'), db.all('folders')]);
-  renderFolders(folders, notebooks);
+  for (const f of folders) if (f.parentId === undefined) f.parentId = null;
+  if (state.folder && !folders.some(f => f.id === state.folder)) state.folder = null;
+  renderCrumbs(folders);
+
   const grid = $('#grid');
   grid.innerHTML = '';
-  grid.classList.toggle('intro', state.intro); // cards fade in when the library opens, not while you type a search
-  state.intro = true;
-  let list = notebooks.filter(n => state.folder === 'all' || n.folderId === state.folder);
-  if (state.query) list = list.filter(n => n.title.toLowerCase().includes(state.query.toLowerCase()));
-  list.sort(state.sort === 'name' ? (a, b) => a.title.localeCompare(b.title) : (a, b) => b.updated - a.updated);
+  grid.classList.remove('intro', 'nav-in', 'nav-out');
+  if (state.nav) { void grid.offsetWidth; grid.classList.add(state.nav === 'in' ? 'nav-in' : 'nav-out'); }
+  else grid.classList.toggle('intro', state.intro); // cards fade in when the library opens, not while you type a search
+  state.intro = true; state.nav = null;
 
-  grid.append(el('button', { class: 'card new-card', onclick: newNotebookDialog }, [
-    el('div', { class: 'cover new', html: icons.plus }), el('div', { class: 'card-title' }, 'New notebook'),
-  ]));
-  for (const nb of list) {
-    const cover = el('div', { class: 'cover', style: `--cover:${nb.cover}` });
-    if (nb.thumb) cover.append(el('img', { src: nb.thumb, alt: '' }));
-    const more = el('button', { class: 'card-more', html: icons.more, 'aria-label': 'Notebook options', onclick: e => { e.stopPropagation(); notebookMenu(nb, folders, e.currentTarget); } });
-    const card = el('div', { class: 'card', role: 'button', tabindex: 0, style: `--i:${Math.min(grid.children.length, 20)}` }, [
-      cover,
-      el('div', { class: 'card-meta' }, [
-        el('div', {}, [el('div', { class: 'card-title' }, nb.title), el('div', { class: 'card-date' }, `${nb.pageIds.length} page${nb.pageIds.length === 1 ? '' : 's'} · ${relTime(nb.updated)}`)]),
-        more,
-      ]),
-    ]);
-    card.addEventListener('click', () => { if (card.dataset.dragged) return; open(nb.id, card); });
-    makeDraggable(card, nb, folders);
-    grid.append(card);
+  const byRecent = (a, b) => b.updated - a.updated, byName = (a, b) => a.title.localeCompare(b.title);
+  const q = state.query.trim().toLowerCase();
+  const addIdx = node => { node.style.setProperty('--i', Math.min(grid.children.length, 20)); grid.append(node); };
+
+  if (q) {
+    // Search looks everywhere, and says which folder each match is in.
+    const fs = folders.filter(f => f.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+    const ns = notebooks.filter(n => n.title.toLowerCase().includes(q)).sort(state.sort === 'name' ? byName : byRecent);
+    fs.forEach(f => addIdx(folderCard(f, folders, notebooks, true)));
+    ns.forEach(n => addIdx(notebookCard(n, folders, true)));
+    if (!fs.length && !ns.length) grid.append(el('p', { class: 'folder-empty' }, `No notebooks or folders match "${state.query}".`));
+  } else {
+    if (!state.folder) grid.append(el('button', { class: 'card new-card', onclick: newNotebookDialog }, [
+      el('div', { class: 'cover new', html: icons.plus }), el('div', { class: 'card-title' }, 'New notebook'),
+    ]));
+    const subs = folders.filter(f => f.parentId === state.folder).sort((a, b) => a.name.localeCompare(b.name));
+    const here = notebooks.filter(n => (n.folderId || null) === state.folder).sort(state.sort === 'name' ? byName : byRecent);
+    subs.forEach(f => addIdx(folderCard(f, folders, notebooks)));
+    here.forEach(n => addIdx(notebookCard(n, folders)));
+    if (state.folder && !subs.length && !here.length) {
+      grid.append(el('div', { class: 'folder-empty' }, [
+        el('div', { class: 'folder-empty-art', html: icons.folder }),
+        el('p', {}, 'This folder is empty.'),
+        el('p', { class: 'small' }, 'Go back to Notebooks, then hold a notebook and drag it onto this folder.'),
+      ]));
+    }
   }
-  $('#emptyHint').hidden = notebooks.length > 0;
+  $('#emptyHint').hidden = notebooks.length > 0 || !!state.folder || !!q;
 }
 
-// ---- Drag a notebook: hold, then drag to the trash (delete) or onto a folder button (move) ----
-// A short hold starts the drag so normal scrolling of the library still works; with a mouse, just drag.
-function makeDraggable(card, nb, folders) {
+function goFolder(id, dir) {
+  state.folder = id;
+  state.nav = dir;
+  renderLibrary();
+}
+
+// ---------- path bar (replaces the old folder buttons) ----------
+function renderCrumbs(folders) {
+  const bar = $('#folderBar');
+  bar.innerHTML = '';
+  bar.classList.add('crumbs');
+  const trail = [{ id: null, name: 'Notebooks' }, ...pathTo(folders, state.folder)];
+  if (state.folder) {
+    const parent = trail[trail.length - 2];
+    bar.append(el('button', { class: 'crumb-back', 'aria-label': 'Back to ' + parent.name, html: icons.back, 'data-drop': parent.id || 'root', onclick: () => goFolder(parent.id, 'out') }));
+  }
+  trail.forEach((f, i) => {
+    const last = i === trail.length - 1;
+    if (i) bar.append(el('span', { class: 'crumb-sep' }, '›'));
+    bar.append(el('button', {
+      class: 'crumb' + (last ? ' here' : ''), 'data-drop': f.id || 'root',
+      onclick: () => { if (!last) goFolder(f.id, 'out'); },
+      html: (i === 0 ? icons.pages : icons.folder) + `<span>${escapeHTML(f.name)}</span>`,
+    }));
+  });
+  bar.append(el('span', { class: 'grow' }));
+  bar.append(el('button', { class: 'chip ghost', onclick: newFolder, html: icons.plus + '<span>Folder</span>' }));
+}
+const escapeHTML = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- cards ----------
+function notebookCard(nb, folders, showPath = false) {
+  const cover = el('div', { class: 'cover', style: `--cover:${nb.cover}` });
+  if (nb.thumb) cover.append(el('img', { src: nb.thumb, alt: '', draggable: 'false' }));
+  const more = el('button', { class: 'card-more', html: icons.more, 'aria-label': 'Notebook options', onclick: e => { e.stopPropagation(); notebookMenu(nb, folders, e.currentTarget); } });
+  const sub = `${nb.pageIds.length} page${nb.pageIds.length === 1 ? '' : 's'} · ${relTime(nb.updated)}`;
+  const card = el('div', { class: 'card', role: 'button', tabindex: 0 }, [
+    cover,
+    el('div', { class: 'card-meta' }, [
+      el('div', {}, [
+        el('div', { class: 'card-title' }, nb.title),
+        el('div', { class: 'card-date' }, showPath ? `${pathLabel(folders, nb.folderId)} · ${sub}` : sub),
+      ]),
+      more,
+    ]),
+  ]);
+  card.addEventListener('click', () => { if (card.dataset.dragged) return; open(nb.id, card); });
+  makeDraggable(card, { kind: 'notebook', item: nb, folders });
+  return card;
+}
+
+function folderCard(f, folders, notebooks, showPath = false) {
+  const inside = descendants(folders, f.id); inside.add(f.id);
+  const nbs = notebooks.filter(n => inside.has(n.folderId)).sort((a, b) => b.updated - a.updated);
+  const subCount = folders.filter(x => x.parentId === f.id).length;
+  // up to three notebooks peek out of the folder
+  const peeks = nbs.slice(0, 3).map((n, i) => {
+    const p = el('div', { class: 'peek', style: `--cover:${n.cover};--k:${i}` });
+    if (n.thumb) p.append(el('img', { src: n.thumb, alt: '', draggable: 'false' }));
+    return p;
+  });
+  const art = el('div', { class: 'folder-art' }, [el('div', { class: 'f-back' }), ...peeks, el('div', { class: 'f-front', html: icons.folder })]);
+  const more = el('button', { class: 'card-more', html: icons.more, 'aria-label': 'Folder options', onclick: e => { e.stopPropagation(); folderMenu(f, folders, e.currentTarget); } });
+  const parts = [`${nbs.length} notebook${nbs.length === 1 ? '' : 's'}`];
+  if (subCount) parts.push(`${subCount} folder${subCount === 1 ? '' : 's'}`);
+  const card = el('div', { class: 'card folder-card', role: 'button', tabindex: 0, 'data-folder-id': f.id }, [
+    art,
+    el('div', { class: 'card-meta' }, [
+      el('div', {}, [el('div', { class: 'card-title' }, f.name), el('div', { class: 'card-date' }, showPath ? `${pathLabel(folders, f.parentId)} · ${parts.join(' · ')}` : parts.join(' · '))]),
+      more,
+    ]),
+  ]);
+  card.addEventListener('click', () => { if (card.dataset.dragged) return; state.query = ''; $('#search').value = ''; goFolder(f.id, 'in'); });
+  makeDraggable(card, { kind: 'folder', item: f, folders });
+  return card;
+}
+
+// ---- Drag: hold a notebook or folder, then drop it onto a folder (move in), onto the path bar
+// (move up a level) or onto the trash. With a mouse, just drag.
+function makeDraggable(card, { kind, item, folders }) {
   let start = null, timer = null, drag = null;
   const reset = () => { clearTimeout(timer); timer = null; start = null; card.classList.remove('lifting'); };
+  const currentParent = kind === 'notebook' ? (item.folderId || null) : (item.parentId || null);
+  const blocked = kind === 'folder' ? descendants(folders, item.id) : new Set();
+  if (kind === 'folder') blocked.add(item.id);
 
   card.addEventListener('pointerdown', e => {
     if (e.target.closest('.card-more') || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -62,37 +170,45 @@ function makeDraggable(card, nb, folders) {
     if (start.type === 'mouse') { if (e.buttons && d > 6) beginDrag(e); }
     else if (d > 10) reset();   // moved before the hold finished: it's a scroll
   });
-  const finish = e => {
-    if (drag) endDrag(e);
-    reset();
-  };
-  card.addEventListener('pointerup', finish);
-  card.addEventListener('pointercancel', e => { if (drag) cancelDrag(); reset(); });
+  card.addEventListener('pointerup', e => { if (drag) endDrag(e); reset(); });
+  card.addEventListener('pointercancel', () => { if (drag) cleanup(drag.home); reset(); });
   card.addEventListener('contextmenu', e => e.preventDefault());
+
+  const dropOK = id => id !== currentParent && !blocked.has(id);
 
   function beginDrag(e) {
     timer = null;
-    const cover = card.querySelector('.cover');
-    const r = cover.getBoundingClientRect();
-    const ghost = cover.cloneNode(true);
+    const src = card.querySelector('.cover, .folder-art');
+    const r = src.getBoundingClientRect();
+    const ghost = src.cloneNode(true);
     ghost.classList.add('drag-ghost');
-    Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    if (kind === 'folder') ghost.classList.add('folder-ghost');
+    Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', transformOrigin: `${start.x - r.left}px ${start.y - r.top}px` });
     document.body.append(ghost);
-    // The floating copy shrinks around your finger so the trash and folders stay visible.
-    ghost.style.transformOrigin = `${start.x - r.left}px ${start.y - r.top}px`;
-    drag = { ghost, ox: start.x - r.left, oy: start.y - r.top, home: r, target: null };
+    drag = { ghost, ox: start.x - r.left, oy: start.y - r.top, home: r, target: null, targetEl: null, x: start.x, y: start.y };
     card.classList.remove('lifting');
     card.classList.add('dragging');
     try { card.setPointerCapture(start.id); } catch {}
     const trash = $('#trashZone');
     trash.innerHTML = icons.trash + '<span>Drop to delete</span>';
     trash.classList.add('show');
-    document.querySelectorAll('#folderBar .chip[data-folder]').forEach(c => { if (c.dataset.folder !== (nb.folderId || 'all')) c.classList.add('drop-target'); });
+    document.querySelectorAll('.folder-card[data-folder-id]').forEach(c => { if (c !== card && dropOK(c.dataset.folderId)) c.classList.add('drop-ok'); });
+    document.querySelectorAll('#folderBar [data-drop]').forEach(c => { const id = c.dataset.drop === 'root' ? null : c.dataset.drop; if (dropOK(id)) c.classList.add('drop-ok'); });
     document.addEventListener('touchmove', blockScroll, { passive: false });
+    autoScroll();
     moveDrag(e);
+  }
+  // Scroll the library while dragging near its top or bottom edge, to reach folders off screen.
+  function autoScroll() {
+    if (!drag) return;
+    const grid = $('#grid'), r = grid.getBoundingClientRect();
+    if (drag.y > r.bottom - 70) grid.scrollTop += Math.min(18, (drag.y - (r.bottom - 70)) / 3);
+    else if (drag.y < r.top + 50 && drag.y > r.top - 10) grid.scrollTop -= Math.min(18, ((r.top + 50) - drag.y) / 3);
+    requestAnimationFrame(autoScroll);
   }
   function moveDrag(e) {
     const { ghost } = drag;
+    drag.x = e.clientX; drag.y = e.clientY;
     ghost.style.left = e.clientX - drag.ox + 'px';
     ghost.style.top = e.clientY - drag.oy + 'px';
     const trash = $('#trashZone');
@@ -100,38 +216,78 @@ function makeDraggable(card, nb, folders) {
     const overTrash = e.clientX > tr.left - 20 && e.clientX < tr.right + 20 && e.clientY > tr.top - 30 && e.clientY < tr.bottom + 20;
     trash.classList.toggle('over', overTrash);
     ghost.classList.toggle('over-trash', overTrash);
-    let target = overTrash ? 'trash' : null;
-    document.querySelectorAll('#folderBar .chip.over').forEach(c => c.classList.remove('over'));
+    let target = overTrash ? 'trash' : null, targetEl = null;
     if (!target) {
       const under = document.elementFromPoint(e.clientX, e.clientY);
-      const chip = under && under.closest('#folderBar .chip.drop-target');
-      if (chip) { chip.classList.add('over'); target = chip.dataset.folder; }
+      targetEl = under && under.closest('.folder-card.drop-ok, #folderBar .drop-ok');
+      if (targetEl) target = targetEl.dataset.folderId || targetEl.dataset.drop;
     }
-    drag.target = target;
+    if (targetEl !== drag.targetEl) {
+      if (drag.targetEl) drag.targetEl.classList.remove('over');
+      if (targetEl) targetEl.classList.add('over');
+    }
+    ghost.classList.toggle('over-folder', !!targetEl);
+    drag.target = target; drag.targetEl = targetEl;
   }
   async function endDrag() {
-    const { target } = drag;
-    cleanup(target ? null : drag.home);
+    const { target, targetEl } = drag;
     card.dataset.dragged = '1';
     setTimeout(() => delete card.dataset.dragged, 60);
     if (target === 'trash') {
-      if (await confirm(`Delete "${nb.title}"? This can't be undone.`)) { card.classList.remove('dragging'); await vanish(card); await deleteNotebook(nb.id); toast(`Deleted "${nb.title}"`); }
+      cleanup(null);
+      if (kind === 'notebook') {
+        if (await confirm(`Delete "${item.title}"? This can't be undone.`)) { card.classList.remove('dragging'); await vanish(card); await deleteNotebook(item.id); toast(`Deleted "${item.title}"`); }
+      } else if (await confirm(`Delete folder "${item.name}"? Everything inside it moves to ${pathLabel(folders, item.parentId)}.`)) {
+        card.classList.remove('dragging'); await vanish(card); await removeFolder(item);
+      }
+      card.classList.remove('dragging');
       renderLibrary();
-    } else if (target) {
-      nb.folderId = target === 'all' ? null : target;
-      await db.put('notebooks', nb);
-      const f = folders.find(x => x.id === target);
-      toast(target === 'all' ? `Moved "${nb.title}" out of its folder` : `Moved "${nb.title}" to ${f ? f.name : 'folder'}`);
-      renderLibrary();
+      return;
     }
+    if (target) {
+      const dest = target === 'root' ? null : target;
+      await flyInto(targetEl);   // the item swoops into the folder, which bounces to catch it
+      if (kind === 'notebook') item.folderId = dest; else item.parentId = dest;
+      await db.put(kind === 'notebook' ? 'notebooks' : 'folders', item);
+      await collapse(card);
+      toast(`Moved to ${pathLabel(folders, dest)}`);
+      renderLibrary();
+      return;
+    }
+    cleanup(drag.home);
   }
-  function cancelDrag() { cleanup(drag.home); }
+  function flyInto(targetEl) {
+    const { ghost } = drag;
+    const tr = (targetEl.querySelector('.folder-art') || targetEl).getBoundingClientRect();
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    targetEl.classList.remove('over');
+    clearDragUI();
+    drag = null;
+    if (reduce) { ghost.remove(); return Promise.resolve(); }
+    const gr = ghost.getBoundingClientRect();
+    ghost.classList.remove('over-folder', 'over-trash');
+    ghost.style.transition = 'left .32s cubic-bezier(.5,0,.3,1), top .32s cubic-bezier(.5,0,.3,1), transform .32s cubic-bezier(.5,0,.3,1), opacity .32s ease';
+    ghost.style.transformOrigin = '50% 50%';
+    ghost.style.left = tr.left + tr.width / 2 - gr.width / 2 + 'px';
+    ghost.style.top = tr.top + tr.height * 0.35 - gr.height / 2 + 'px';
+    ghost.style.transform = 'scale(.12) rotate(-12deg)';
+    ghost.style.opacity = '0.2';
+    targetEl.classList.add('catching');
+    return new Promise(res => setTimeout(() => {
+      ghost.remove();
+      targetEl.classList.remove('catching'); void targetEl.offsetWidth; targetEl.classList.add('gulp');
+      setTimeout(res, 260);
+    }, 320));
+  }
+  function clearDragUI() {
+    document.removeEventListener('touchmove', blockScroll);
+    $('#trashZone').classList.remove('show', 'over');
+    document.querySelectorAll('.drop-ok, .over').forEach(c => c.classList.remove('drop-ok', 'over'));
+  }
   function cleanup(home) {
     const { ghost } = drag;
     drag = null;
-    document.removeEventListener('touchmove', blockScroll);
-    $('#trashZone').classList.remove('show', 'over');
-    document.querySelectorAll('#folderBar .chip').forEach(c => c.classList.remove('drop-target', 'over'));
+    clearDragUI();
     if (home) { // fly back to where it came from
       ghost.style.transition = 'left .22s ease, top .22s ease, transform .22s ease';
       ghost.style.left = home.left + 'px'; ghost.style.top = home.top + 'px'; ghost.style.transform = 'none';
@@ -140,6 +296,12 @@ function makeDraggable(card, nb, folders) {
   }
 }
 function blockScroll(e) { e.preventDefault(); }
+// The empty spot a moved card leaves closes smoothly.
+function collapse(card) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+  card.classList.add('collapse');
+  return new Promise(res => setTimeout(res, 220));
+}
 
 // Opening a notebook: its cover grows to fill the screen, then fades away to reveal the pages.
 function open(id, card = null) {
@@ -165,7 +327,7 @@ function open(id, card = null) {
     setTimeout(() => ghost.remove(), 260);
   });
 }
-// Deleted notebooks shrink away before the grid closes the gap.
+// Deleted items shrink away before the grid closes the gap.
 function vanish(card) {
   if (!card || matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
   card.classList.add('vanish');
@@ -180,43 +342,36 @@ function relTime(t) {
   return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d > 300 * 86400 ? 'numeric' : undefined });
 }
 
-function renderFolders(folders, notebooks) {
-  const bar = $('#folderBar');
-  bar.innerHTML = '';
-  const chip = (id, label, count) => {
-    const b = el('button', { class: 'chip' + (state.folder === id ? ' on' : ''), 'data-folder': id }, `${label} ${count != null ? '· ' + count : ''}`);
-    b.onclick = () => { state.folder = id; renderLibrary(); };
-    if (id !== 'all') {
-      let timer;
-      const f = folders.find(x => x.id === id);
-      b.addEventListener('contextmenu', e => { e.preventDefault(); folderMenu(f, b); });
-      b.addEventListener('pointerdown', () => (timer = setTimeout(() => folderMenu(f, b), 550)));
-      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => clearTimeout(timer)));
-    }
-    bar.append(b);
-  };
-  chip('all', 'All notebooks', notebooks.length);
-  for (const f of folders.sort((a, b) => a.name.localeCompare(b.name))) chip(f.id, f.name, notebooks.filter(n => n.folderId === f.id).length);
-  bar.append(el('button', { class: 'chip ghost', onclick: newFolder }, '+ Folder'));
-}
-
+// ---------- folders ----------
 async function newFolder() {
   const name = await prompt('New folder', '', 'e.g. Biology, Work, Ideas');
   if (!name) return;
-  const f = { id: uid(), name, created: Date.now() };
+  const f = { id: uid(), name, parentId: state.folder, created: Date.now() };
   await db.put('folders', f);
-  state.folder = f.id;
-  renderLibrary();
+  await renderLibrary();
+  const c = document.querySelector(`.folder-card[data-folder-id="${f.id}"]`);
+  if (c) { c.classList.add('pop-in'); c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
 }
 
-function folderMenu(f, anchor) {
+// Deleting a folder keeps everything in it: its notebooks and folders move up one level.
+async function removeFolder(f) {
+  const up = f.parentId || null;
+  for (const nb of await db.all('notebooks')) if (nb.folderId === f.id) { nb.folderId = up; await db.put('notebooks', nb); }
+  for (const sub of await db.all('folders')) if (sub.parentId === f.id) { sub.parentId = up; await db.put('folders', sub); }
+  await db.del('folders', f.id);
+  if (state.folder === f.id) state.folder = up;
+}
+
+function folderMenu(f, folders, anchor) {
   actions(f.name, [
+    { label: 'Open', icon: 'folder', fn: () => goFolder(f.id, 'in') },
     { label: 'Rename folder', icon: 'rename', fn: async () => { const n = await prompt('Rename folder', f.name); if (n) { f.name = n; await db.put('folders', f); renderLibrary(); } } },
-    { label: 'Delete folder (keeps notebooks)', icon: 'trash', danger: true, fn: async () => {
-      if (!(await confirm(`Delete folder "${f.name}"? Notebooks inside move to All notebooks.`))) return;
-      for (const nb of await db.all('notebooks')) if (nb.folderId === f.id) { nb.folderId = null; await db.put('notebooks', nb); }
-      await db.del('folders', f.id);
-      state.folder = 'all';
+    { label: 'Move to…', icon: 'folder', fn: () => moveTo({ kind: 'folder', item: f }, folders, anchor) },
+    '-',
+    { label: 'Delete folder (keeps its notebooks)', icon: 'trash', danger: true, fn: async () => {
+      if (!(await confirm(`Delete folder "${f.name}"? Everything inside it moves to ${pathLabel(folders, f.parentId)}.`))) return;
+      await vanish(anchor && anchor.closest('.card'));
+      await removeFolder(f);
       renderLibrary();
     } },
   ], anchor);
@@ -226,7 +381,7 @@ function notebookMenu(nb, folders, anchor) {
   actions(nb.title, [
     { label: 'Open', icon: 'pages', fn: () => open(nb.id) },
     { label: 'Rename', icon: 'rename', fn: async () => { const t = await prompt('Rename notebook', nb.title); if (t) { nb.title = t; await db.put('notebooks', nb); renderLibrary(); } } },
-    { label: 'Move to folder…', icon: 'folder', fn: () => moveToFolder(nb, folders, anchor) },
+    { label: 'Move to…', icon: 'folder', fn: () => moveTo({ kind: 'notebook', item: nb }, folders, anchor) },
     { label: 'Change cover color', icon: 'palette', fn: () => coverPicker(nb) },
     { label: 'Duplicate', icon: 'copy', fn: async () => { await duplicateNotebook(nb.id); renderLibrary(); } },
     { label: 'Export as PDF', icon: 'share', fn: () => exportNb(nb) },
@@ -237,15 +392,30 @@ function notebookMenu(nb, folders, anchor) {
   ], anchor);
 }
 
-function moveToFolder(nb, folders, anchor) {
+// "Move to…" lists every folder with its full path (a folder can't go inside itself).
+function moveTo({ kind, item }, folders, anchor) {
+  const blocked = kind === 'folder' ? descendants(folders, item.id) : new Set();
+  if (kind === 'folder') blocked.add(item.id);
+  const current = kind === 'notebook' ? (item.folderId || null) : (item.parentId || null);
+  const set = async dest => {
+    if (kind === 'notebook') item.folderId = dest; else item.parentId = dest;
+    await db.put(kind === 'notebook' ? 'notebooks' : 'folders', item);
+    toast(`Moved to ${pathLabel(folders, dest)}`);
+    renderLibrary();
+  };
+  const opts = folders.filter(f => !blocked.has(f.id))
+    .map(f => ({ f, label: pathLabel(folders, f.id) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
   actions('Move to…', [
-    { label: 'No folder', fn: async () => { nb.folderId = null; await db.put('notebooks', nb); renderLibrary(); } },
-    ...folders.map(f => ({ label: f.name, icon: 'folder', fn: async () => { nb.folderId = f.id; await db.put('notebooks', nb); renderLibrary(); } })),
-    { label: 'New folder…', icon: 'plus', fn: async () => {
+    { label: 'Notebooks (top level)' + (current === null ? '  ✓' : ''), icon: 'pages', fn: () => set(null) },
+    ...opts.map(({ f, label }) => ({ label: label + (current === f.id ? '  ✓' : ''), icon: 'folder', fn: () => set(f.id) })),
+    { label: 'New folder here…', icon: 'plus', fn: async () => {
       const name = await prompt('New folder');
       if (!name) return;
-      const f = { id: uid(), name, created: Date.now() };
-      await db.put('folders', f); nb.folderId = f.id; await db.put('notebooks', nb); renderLibrary();
+      const f = { id: uid(), name, parentId: state.folder, created: Date.now() };
+      await db.put('folders', f);
+      folders.push(f);
+      await set(f.id);
     } },
   ], anchor);
 }
@@ -294,8 +464,10 @@ function newNotebookDialog() {
   m.box.classList.add('wide');
   cancel.onclick = m.close;
   create.onclick = async () => {
-    const nb = await createNotebook({ title: title.value.trim() || 'Untitled notebook', cover, template, paperColor: paper, folderId: state.folder === 'all' ? null : state.folder });
+    // New notebooks always start in the top level (Notebooks); drag them into a folder later.
+    const nb = await createNotebook({ title: title.value.trim() || 'Untitled notebook', cover, template, paperColor: paper, folderId: null });
     m.close();
+    state.folder = null;
     open(nb.id);
   };
 }
@@ -311,12 +483,13 @@ async function importFlow() {
       const { pages, title } = await importFile(file, (i, n, msg) => pr.set(msg || `${file.name}: page ${i} of ${n}…`));
       last = await createNotebook({
         title, cover: COVERS[Math.floor(Math.random() * COVERS.length)],
-        template: 'blank', paperColor: 'white', folderId: state.folder === 'all' ? null : state.folder, pages,
+        template: 'blank', paperColor: 'white', folderId: null, pages,   // imports start in the top level too
       });
       made++;
     } catch (e) { errors.push(e.message); }
   }
   pr.close();
+  if (made) state.folder = null;
   if (errors.length) toast(errors.join(' '), 6000);
   if (made === 1 && files.length === 1) open(last.id); else renderLibrary();
 }
