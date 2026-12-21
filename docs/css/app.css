@@ -106,13 +106,14 @@ svg { width: 22px; height: 22px; display: block; }
 /* Editor chrome */
 .ed-top { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .ed-title { font-weight: 600; max-width: 22vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; cursor: pointer; }
-.tools { display: flex; gap: 2px; margin: 0 auto; background: var(--bg); padding: 3px; border-radius: 14px; }
+.tools { position: relative; display: flex; gap: 2px; margin: 0 auto; background: var(--bg); padding: 3px; border-radius: 14px; }
+.tools > .tool { position: relative; z-index: 1; }
 .tool, .ed-top .lbl-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   min-width: 56px; height: 52px; padding: 4px 6px 3px; border-radius: 11px; color: var(--text); flex: none; }
 .tool svg, .ed-top .lbl-btn svg { width: 25px; height: 25px; }
 .tool span, .ed-top .lbl-btn span { font-size: 10.5px; line-height: 1; color: var(--muted); font-weight: 500; letter-spacing: .1px; }
 .tool:active, .ed-top .lbl-btn:active { background: var(--accent-soft); }
-.tool.on { background: var(--panel); color: var(--accent); box-shadow: 0 1px 5px rgba(0,0,0,.14); }
+.tool.on { color: var(--accent); }
 .tool.on span { color: var(--accent); font-weight: 600; }
 .tool.on svg { --tool-fill: var(--accent-soft); }
 .ed-top .lbl-btn:disabled { opacity: .35; }
@@ -350,6 +351,68 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 /* Keyboard focus ring */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .textbox:focus-visible, .field:focus-visible { outline: none; }
+
+/* ===================== Delight pass 2 ===================== */
+/* Sliding highlight behind the selected tool */
+.tool-pill { position: absolute; left: 0; top: 3px; bottom: 3px; border-radius: 11px; background: var(--panel); box-shadow: 0 1px 6px rgba(0,0,0,.14);
+  transition: transform .34s cubic-bezier(.3,1.3,.4,1), width .34s cubic-bezier(.3,1.3,.4,1), background-color .3s ease; z-index: 0; }
+.tool-pill.no-anim { transition: none; }
+
+/* Notebook opens from its cover */
+.open-ghost { position: fixed !important; z-index: 70; margin: 0; pointer-events: none; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+  transition: left .33s cubic-bezier(.3,.8,.2,1), top .33s cubic-bezier(.3,.8,.2,1), width .33s cubic-bezier(.3,.8,.2,1), height .33s cubic-bezier(.3,.8,.2,1), border-radius .33s ease, opacity .25s ease; }
+.open-ghost img { transition: opacity .2s ease; }
+.open-ghost.grow { left: 0 !important; top: 0 !important; width: 100vw !important; height: 100vh !important; border-radius: 0; background: var(--bg) !important; }
+.open-ghost.grow img { opacity: 0; }
+.open-ghost.grow::before { opacity: 0; }
+.open-ghost.fade { opacity: 0; }
+/* Library settles back in when you close a notebook */
+@keyframes libReturn { from { opacity: .4; transform: scale(1.03); } to { opacity: 1; transform: none; } }
+#library.returning { animation: libReturn .35s cubic-bezier(.2,.8,.2,1); }
+/* Deleted notebook shrinks away */
+.card.vanish { animation: none !important; transition: transform .26s cubic-bezier(.5,0,.8,.4), opacity .26s ease; transform: scale(.5) rotate(-6deg); opacity: 0; }
+
+/* Page animations (the page itself, never while you're drawing) */
+@keyframes pageUp { from { transform: translateY(90px) scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pageOut { to { transform: scale(.82) rotate(-3deg); opacity: 0; } }
+@keyframes pageTurn { from { transform: rotate(-90deg) scale(.72); opacity: .35; } to { transform: none; opacity: 1; } }
+.sheet.slide-in-up > * { animation: pageUp .36s cubic-bezier(.2,.9,.3,1.05); }
+.sheet.page-out > * { animation: pageOut .22s cubic-bezier(.5,0,.8,.4) forwards; }
+.sheet.turn-in > * { transform-origin: 50% 50%; animation: pageTurn .42s cubic-bezier(.25,.9,.3,1.08); }
+
+/* iPad-style switches in Settings */
+.toggle input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 44px; height: 26px; border-radius: 13px;
+  background: var(--line); cursor: pointer; transition: background-color .25s ease; margin: 0 4px 0 0; }
+.toggle input[type=checkbox]::before { content: ''; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff;
+  box-shadow: 0 2px 5px rgba(0,0,0,.25); transition: transform .3s cubic-bezier(.3,1.4,.5,1), width .2s ease; }
+.toggle input[type=checkbox]:checked { background: var(--accent); }
+.toggle input[type=checkbox]:checked::before { transform: translateX(18px); }
+.toggle input[type=checkbox]:active::before { width: 27px; }
+.toggle input[type=checkbox]:checked:active::before { transform: translateX(13px); }
+.toggle { gap: 10px; align-items: center; white-space: normal; line-height: 1.3; }
+
+/* Page thumbnails fade in one after another */
+@keyframes thumbIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.pages-panel .thumb { animation: thumbIn .3s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 30ms); }
+
+/* Toasts pop in with a little spring */
+.toast { transform: translate(-50%, 16px) scale(.9); transition: transform .35s cubic-bezier(.3,1.5,.5,1), opacity .2s ease; }
+.toast.show { transform: translate(-50%, 0) scale(1); }
+
+/* Lasso selection pops into place, then breathes */
+@keyframes selIn { from { transform: scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
+.selbox { animation: selIn .22s cubic-bezier(.3,1.4,.5,1), selPulse 1.8s ease-in-out .22s infinite; }
+
+/* Theme picker: chosen card gets a gentle bounce */
+@keyframes cardBounce { 40% { transform: scale(1.05); } 100% { transform: none; } }
+.theme-card.on, .font-card.on { animation: cardBounce .35s cubic-bezier(.3,1.4,.5,1); }
+
+/* Empty library: the new-notebook card invites a tap */
+@keyframes softFloat { 50% { transform: translateY(-5px); } }
+.grid:has(.card:only-child) .new-card .cover { animation: softFloat 2.6s ease-in-out infinite; }
+
+/* Theme change ripple (View Transitions) */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 
 /* Respect "Reduce Motion" in iPad settings */
 @media (prefers-reduced-motion: reduce) {

@@ -1,11 +1,12 @@
 import { requestPersistence } from './db.js';
 import { renderLibrary, bindLibrary } from './library.js';
 import { $ } from './ui.js';
-import { applyTheme } from './theme.js';
+import { applyTheme, applyFont } from './theme.js';
 import { settings } from './editor.js';
 
 async function main() {
   applyTheme(settings.theme);
+  applyFont(settings.font);
   bindLibrary();
   await renderLibrary();
   requestPersistence();

@@ -30,9 +30,62 @@ export function themePicker(current, onPick) {
         el('div', { class: 'bar', style: `background:${bar}` }, [el('i', { style: `background:${t.accent}` }), el('i', { style: `background:${t.accent};opacity:.35` }), el('i', { style: `background:${t.accent};opacity:.35` })]),
         el('div', { class: 'desk', style: `background:${desk}` }, el('div', { class: 'pg' })),
       ]);
-      grid.append(el('button', { class: 'theme-card' + (t.id === sel ? ' on' : ''), onclick: () => { onPick(t.id); draw(t.id); } }, [mini, el('b', {}, t.name), el('small', {}, t.note)]));
+      grid.append(el('button', { class: 'theme-card' + (t.id === sel ? ' on' : ''), onclick: e => { const at = e.currentTarget.getBoundingClientRect(); onPick(t.id, at); draw(t.id); } }, [mini, el('b', {}, t.name), el('small', {}, t.note)]));
     }
   };
   draw(current || 'auto');
   return grid;
+}
+
+// ---- App fonts (Settings → Font) ----
+export const FONTS = [
+  { id: 'system', name: 'System', note: 'iPad default (SF Pro)' },
+  { id: 'rounded', name: 'Rounded', note: 'Soft & friendly' },
+  { id: 'newyork', name: 'New York', note: 'Apple serif' },
+  { id: 'mono', name: 'Mono', note: 'Typewriter feel' },
+  { id: 'nunito', name: 'Nunito', note: 'Round & warm' },
+  { id: 'quicksand', name: 'Quicksand', note: 'Light & airy' },
+  { id: 'inter', name: 'Inter', note: 'Crisp & modern' },
+  { id: 'lora', name: 'Lora', note: 'Bookish serif' },
+  { id: 'fraunces', name: 'Fraunces', note: 'Vintage serif' },
+  { id: 'patrick', name: 'Patrick Hand', note: 'Handwritten' },
+];
+
+export function applyFont(id) {
+  const root = document.documentElement;
+  if (!id || id === 'system') delete root.dataset.font; else root.dataset.font = id;
+}
+
+// Each card previews the font in its own lettering.
+export function fontPicker(current, onPick) {
+  const grid = el('div', { class: 'font-grid' });
+  const draw = sel => {
+    grid.innerHTML = '';
+    for (const f of FONTS) {
+      const card = el('button', { class: 'font-card' + (f.id === sel ? ' on' : ''), 'data-font-preview': f.id, onclick: () => { onPick(f.id); draw(f.id); } }, [
+        el('span', { class: 'font-sample' }, 'Aa'),
+        el('b', {}, f.name),
+        el('small', {}, f.note),
+      ]);
+      grid.append(card);
+    }
+  };
+  draw(current || 'system');
+  return grid;
+}
+
+// Theme changes wash across the screen from the tapped card where the browser supports it.
+export function withReveal(fromRect, change) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!document.startViewTransition || reduce || !fromRect) { change(); return; }
+  const r = fromRect;
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const vt = document.startViewTransition(change);
+  vt.ready.then(() => {
+    document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+      { duration: 520, easing: 'cubic-bezier(.3,.7,.2,1)', pseudoElement: '::view-transition-new(root)' },
+    );
+  }).catch(() => {});
 }

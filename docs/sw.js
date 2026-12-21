@@ -1,9 +1,10 @@
 // Offline support: cache the app shell, serve it cache-first, update in the background.
-const VERSION = 'inkwell-v17';
+const VERSION = 'inkwell-v18';
 const FILES = [
-  './', 'index.html', 'manifest.webmanifest', 'css/app.css',
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/fonts.css',
   'js/app.js', 'js/db.js', 'js/ink.js', 'js/editor.js', 'js/library.js', 'js/export.js', 'js/audio.js', 'js/ui.js', 'js/slides.js', 'js/theme.js',
   'vendor/perfect-freehand.mjs', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/jspdf.umd.min.js', 'vendor/pptx-preview.umd.js', 'vendor/html2canvas-pro.min.js',
+  'vendor/fonts/nunito.woff2', 'vendor/fonts/quicksand.woff2', 'vendor/fonts/inter.woff2', 'vendor/fonts/lora.woff2', 'vendor/fonts/fraunces.woff2', 'vendor/fonts/patrick-hand.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.png',
 ];
 

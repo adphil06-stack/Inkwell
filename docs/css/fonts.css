@@ -1,0 +1,41 @@
+/* Optional app fonts (SIL Open Font License). Bundled so they work offline; each file only
+   downloads when that font is chosen in Settings → Font. */
+@font-face { font-family: 'Nunito Inkwell'; src: url('../vendor/fonts/nunito.woff2') format('woff2-variations'), url('../vendor/fonts/nunito.woff2') format('woff2'); font-weight: 200 1000; font-display: swap; }
+@font-face { font-family: 'Quicksand Inkwell'; src: url('../vendor/fonts/quicksand.woff2') format('woff2-variations'), url('../vendor/fonts/quicksand.woff2') format('woff2'); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: 'Inter Inkwell'; src: url('../vendor/fonts/inter.woff2') format('woff2-variations'), url('../vendor/fonts/inter.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Lora Inkwell'; src: url('../vendor/fonts/lora.woff2') format('woff2-variations'), url('../vendor/fonts/lora.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: 'Fraunces Inkwell'; src: url('../vendor/fonts/fraunces.woff2') format('woff2-variations'), url('../vendor/fonts/fraunces.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Patrick Hand Inkwell'; src: url('../vendor/fonts/patrick-hand.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+
+:root { --app-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+:root[data-font="rounded"]   { --app-font: ui-rounded, "SF Pro Rounded", "Nunito Inkwell", -apple-system, sans-serif; }
+:root[data-font="newyork"]   { --app-font: ui-serif, "New York", "Iowan Old Style", Georgia, serif; }
+:root[data-font="mono"]      { --app-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+:root[data-font="nunito"]    { --app-font: "Nunito Inkwell", -apple-system, sans-serif; }
+:root[data-font="quicksand"] { --app-font: "Quicksand Inkwell", -apple-system, sans-serif; }
+:root[data-font="inter"]     { --app-font: "Inter Inkwell", -apple-system, sans-serif; }
+:root[data-font="lora"]      { --app-font: "Lora Inkwell", Georgia, serif; }
+:root[data-font="fraunces"]  { --app-font: "Fraunces Inkwell", Georgia, serif; }
+:root[data-font="patrick"]   { --app-font: "Patrick Hand Inkwell", "Comic Sans MS", cursive; }
+:root[data-font="patrick"] body { font-size: 16.5px; }
+:root[data-font="mono"] body { font-size: 14px; }
+html body, body button, body input, body select { font-family: var(--app-font); }
+
+/* Font picker previews */
+[data-font-preview="system"]    .font-sample, [data-font-preview="system"] b    { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+[data-font-preview="rounded"]   .font-sample, [data-font-preview="rounded"] b   { font-family: ui-rounded, "SF Pro Rounded", "Nunito Inkwell", sans-serif; }
+[data-font-preview="newyork"]   .font-sample, [data-font-preview="newyork"] b   { font-family: ui-serif, "New York", "Iowan Old Style", Georgia, serif; }
+[data-font-preview="mono"]      .font-sample, [data-font-preview="mono"] b      { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+[data-font-preview="nunito"]    .font-sample, [data-font-preview="nunito"] b    { font-family: "Nunito Inkwell", sans-serif; }
+[data-font-preview="quicksand"] .font-sample, [data-font-preview="quicksand"] b { font-family: "Quicksand Inkwell", sans-serif; }
+[data-font-preview="inter"]     .font-sample, [data-font-preview="inter"] b     { font-family: "Inter Inkwell", sans-serif; }
+[data-font-preview="lora"]      .font-sample, [data-font-preview="lora"] b      { font-family: "Lora Inkwell", Georgia, serif; }
+[data-font-preview="fraunces"]  .font-sample, [data-font-preview="fraunces"] b  { font-family: "Fraunces Inkwell", Georgia, serif; }
+[data-font-preview="patrick"]   .font-sample, [data-font-preview="patrick"] b   { font-family: "Patrick Hand Inkwell", cursive; }
+.font-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
+.font-card { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 10px 12px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); text-align: left; }
+.font-card.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.font-sample { font-size: 30px; line-height: 1.1; color: var(--accent); margin-bottom: 4px; transition: transform .25s cubic-bezier(.3,1.4,.5,1); }
+.font-card.on .font-sample { transform: scale(1.12) rotate(-3deg); }
+.font-card b { font-size: 14px; }
+.font-card small { font-size: 11px; color: var(--muted); }

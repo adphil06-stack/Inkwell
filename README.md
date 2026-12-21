@@ -25,6 +25,7 @@ A GoodNotes / Notability-style note-taking app built for iPad and Apple Pencil. 
 | **Audio** | Record a lecture while you write. On playback, ink appears in sync with the audio, and tapping any ink jumps to that moment (like Notability) |
 | **Organize** | Notebooks with covers, folders, search, hold-and-drag a notebook to the trash (asks first) or onto a folder, sort by recent or name, page thumbnails, reorder/duplicate/delete pages |
 | **Gestures** | **Edge arrows**: tap the arrows on the screen edges to turn pages (toggle in Settings) · **Three-finger swipe left/right to change pages** · Pinch to zoom to any level — it stays locked where you leave it, across pages and when you reopen the notebook (••• → Fit page to screen resets it), two fingers to scroll, **two-finger tap to undo**, swipe to change pages |
+| **Fonts** | System, Rounded, New York, Mono, Nunito, Quicksand, Inter, Lora, Fraunces, Patrick Hand — Settings → Font (bundled for offline use, SIL Open Font License) |
 | **Themes** | Paper (default), Auto (follows iPad light/dark), Classic, Forest, Lavender, Graphite, Midnight, Ocean — Settings → Theme, or ••• → Theme… inside a notebook |
 | **Backup** | One-file backup and restore of every notebook (save it to iCloud Drive) |
 
@@ -73,4 +74,5 @@ Add `NSMicrophoneUsageDescription` and `NSPhotoLibraryUsageDescription` to `ios/
 - [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0) — PDF import
 - [jsPDF](https://github.com/parallax/jsPDF) (MIT) — PDF export
 - [pptx-preview](https://www.npmjs.com/package/pptx-preview) (ISC) — PowerPoint rendering
+- Fonts: Nunito, Quicksand, Inter, Lora, Fraunces, Patrick Hand via [Fontsource](https://fontsource.org) (SIL Open Font License)
 - [html2canvas-pro](https://github.com/yorickshan/html2canvas-pro) (MIT) — turning rendered slides into images

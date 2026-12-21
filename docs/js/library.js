@@ -4,7 +4,7 @@ import { drawTemplate, TEMPLATES, PAPER_COLORS } from './ink.js';
 import { exportPDF, shareOrDownload } from './export.js';
 import { importFile, IMPORT_ACCEPT } from './slides.js';
 import { openEditor, settings, saveSettings } from './editor.js';
-import { themePicker, applyTheme } from './theme.js';
+import { themePicker, applyTheme, fontPicker, applyFont, withReveal } from './theme.js';
 import { $, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile } from './ui.js';
 
 const COVERS = ['#3b6ea8', '#c0504d', '#4f8a5b', '#8064a2', '#d98b2b', '#2f3b4c', '#c76b98', '#3a9a9a'];
@@ -35,7 +35,7 @@ export async function renderLibrary() {
         more,
       ]),
     ]);
-    card.addEventListener('click', () => { if (card.dataset.dragged) return; open(nb.id); });
+    card.addEventListener('click', () => { if (card.dataset.dragged) return; open(nb.id, card); });
     makeDraggable(card, nb, folders);
     grid.append(card);
   }
@@ -115,7 +115,7 @@ function makeDraggable(card, nb, folders) {
     card.dataset.dragged = '1';
     setTimeout(() => delete card.dataset.dragged, 60);
     if (target === 'trash') {
-      if (await confirm(`Delete "${nb.title}"? This can't be undone.`)) { await deleteNotebook(nb.id); toast(`Deleted "${nb.title}"`); }
+      if (await confirm(`Delete "${nb.title}"? This can't be undone.`)) { card.classList.remove('dragging'); await vanish(card); await deleteNotebook(nb.id); toast(`Deleted "${nb.title}"`); }
       renderLibrary();
     } else if (target) {
       nb.folderId = target === 'all' ? null : target;
@@ -141,8 +141,35 @@ function makeDraggable(card, nb, folders) {
 }
 function blockScroll(e) { e.preventDefault(); }
 
-function open(id) {
-  openEditor(id, () => { $('#library').hidden = false; renderLibrary(); });
+// Opening a notebook: its cover grows to fill the screen, then fades away to reveal the pages.
+function open(id, card = null) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cover = card && card.querySelector('.cover');
+  const onExit = () => {
+    const lib = $('#library');
+    lib.hidden = false;
+    renderLibrary();
+    if (!reduce) { lib.classList.remove('returning'); void lib.offsetWidth; lib.classList.add('returning'); setTimeout(() => lib.classList.remove('returning'), 400); }
+  };
+  if (!cover || reduce) { openEditor(id, onExit); return; }
+  const r = cover.getBoundingClientRect();
+  const ghost = cover.cloneNode(true);
+  ghost.className = 'cover open-ghost';
+  ghost.style.cssText += `;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;`;
+  document.body.append(ghost);
+  requestAnimationFrame(() => requestAnimationFrame(() => ghost.classList.add('grow')));
+  const grown = new Promise(res => setTimeout(res, 330));
+  const ready = openEditor(id, onExit);
+  Promise.all([grown, ready]).then(() => {
+    ghost.classList.add('fade');
+    setTimeout(() => ghost.remove(), 260);
+  });
+}
+// Deleted notebooks shrink away before the grid closes the gap.
+function vanish(card) {
+  if (!card || matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+  card.classList.add('vanish');
+  return new Promise(res => setTimeout(res, 260));
 }
 
 function relTime(t) {
@@ -205,7 +232,7 @@ function notebookMenu(nb, folders, anchor) {
     { label: 'Export as PDF', icon: 'share', fn: () => exportNb(nb) },
     '-',
     { label: 'Delete', icon: 'trash', danger: true, fn: async () => {
-      if (await confirm(`Delete "${nb.title}"? This can't be undone.`)) { await deleteNotebook(nb.id); renderLibrary(); }
+      if (await confirm(`Delete "${nb.title}"? This can't be undone.`)) { await vanish(anchor && anchor.closest('.card')); await deleteNotebook(nb.id); renderLibrary(); }
     } },
   ], anchor);
 }
@@ -315,11 +342,16 @@ async function settingsDialog() {
   try { const est = await navigator.storage.estimate(); usage = `Using ${(est.usage / 1048576).toFixed(1)} MB of storage on this device.`; } catch {}
   const backup = el('button', { class: 'btn' }, 'Back up all notebooks');
   const restore = el('button', { class: 'btn' }, 'Restore from backup');
-  const themes = themePicker(settings.theme || 'paper', id => { settings.theme = id; saveSettings(); applyTheme(id); });
+  const themes = themePicker(settings.theme || 'paper', (id, at) => {
+    withReveal(at, () => { settings.theme = id; saveSettings(); applyTheme(id); });
+  });
+  const fonts = fontPicker(settings.font || 'system', id => { settings.font = id; saveSettings(); applyFont(id); });
   const m = custom([
     el('h3', {}, 'Settings'),
     el('h4', {}, 'Theme'),
     themes,
+    el('h4', {}, 'Font'),
+    fonts,
     el('h4', {}, 'Apple Pencil'),
     check('pressure', 'Pressure sensitivity — press harder for thicker, darker lines'),
     check('tilt', 'Tilt shading — lean the Pencil over to shade (Pencil and Brush pens)'),

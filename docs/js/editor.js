@@ -7,7 +7,7 @@ import {
 import { renderPageCanvas, bgURL, exportPDF, shareOrDownload } from './export.js';
 import { Recorder, fmtTime } from './audio.js';
 import { importFile, IMPORT_ACCEPT } from './slides.js';
-import { themePicker, applyTheme } from './theme.js';
+import { themePicker, applyTheme, fontPicker, applyFont, withReveal } from './theme.js';
 import { $, $$, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile, colorPicker } from './ui.js';
 
 // ---------- Settings ----------
@@ -125,6 +125,14 @@ async function gotoPage(i, refit = false) {
   if (!R.pagesPanel.hidden) markCurrentThumb();
 }
 
+// Play a short animation on the page itself (the canvases/text layer), never during drawing.
+function animateSheet(cls, ms = 380, keep = false) {
+  const sh = R.sheet;
+  sh.classList.remove('slide-in-up', 'page-out', 'turn-in'); void sh.offsetWidth;
+  sh.classList.add(cls);
+  return new Promise(res => setTimeout(() => { if (!keep) sh.classList.remove(cls); res(); }, ms));
+}
+
 // Rotate the page on screen 90° clockwise (portrait ⇄ landscape). Only this page changes.
 function rotateCurrentPage() {
   clearSelection();
@@ -135,6 +143,7 @@ function rotateCurrentPage() {
   if (S.idx === 0) S.thumbDirty = true;
   changed();
   if (!R.pagesPanel.hidden) markCurrentThumb();
+  animateSheet('turn-in', 420);
   toast(S.page.width > S.page.height ? 'Landscape' : 'Portrait');
 }
 // The page changed shape: keep the zoom level, re-centre it, and resize the canvases.
@@ -158,12 +167,14 @@ async function addPage(after = S.idx, template = S.page.template, paperColor = S
   S.nb.pageIds.splice(after + 1, 0, p.id);
   await saveNotebook();
   await gotoPage(after + 1);
+  animateSheet('slide-in-up', 360);
   if (!R.pagesPanel.hidden) buildPagesPanel();
 }
 
 async function deletePage(i) {
   if (S.nb.pageIds.length === 1) { toast('A notebook needs at least one page'); return; }
   if (!(await confirm(`Delete page ${i + 1}? This can't be undone.`))) return;
+  if (i === S.idx) await animateSheet('page-out', 220, true); // stays hidden until the next page is in place
   const [id] = S.nb.pageIds.splice(i, 1);
   await db.del('pages', id);
   S.cache.delete(id);
@@ -171,6 +182,7 @@ async function deletePage(i) {
   await saveNotebook();
   S.page = null;
   await gotoPage(Math.min(i, S.nb.pageIds.length - 1));
+  R.sheet.classList.remove('page-out');
   if (!R.pagesPanel.hidden) buildPagesPanel();
   toast(`Page ${i + 1} deleted`);
 }
@@ -1123,6 +1135,7 @@ function setTool(tool) {
     if (on) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
   });
   if (R.stage) R.stage.className = 'stage tool-' + tool;
+  movePill(true);
   if (S && S.hover) scheduleLive();
   buildOptions();
   if (S && S.page) renderTexts();
@@ -1156,6 +1169,17 @@ function buildOptions() {
   }
   if (tool === 'shape') o.append(el('span', { class: 'hint' }, 'Draw a rough line, circle, rectangle or triangle.'));
   if (tool === 'text') o.append(el('span', { class: 'hint' }, 'Tap the page to add text.'));
+}
+
+// The highlight behind the chosen tool glides to the new one.
+function movePill(animate) {
+  const pill = R.tools && R.tools.querySelector('.tool-pill');
+  const btn = R.tools && R.tools.querySelector('.tool.on');
+  if (!pill || !btn) return;
+  pill.classList.toggle('no-anim', !animate || !pill.dataset.placed);
+  pill.style.width = btn.offsetWidth + 'px';
+  pill.style.transform = `translateX(${btn.offsetLeft}px)`;
+  pill.dataset.placed = '1';
 }
 
 function updateToolInk() {
@@ -1204,7 +1228,7 @@ function buildPagesPanel() {
   }, { root: panel });
   S.nb.pageIds.forEach((id, i) => {
     const holder = el('div', { class: 'thumb-img', 'data-i': i });
-    const item = el('div', { class: 'thumb' + (i === S.idx ? ' on' : ''), 'data-i': i }, [
+    const item = el('div', { class: 'thumb' + (i === S.idx ? ' on' : ''), 'data-i': i, style: `--i:${Math.min(i, 14)}` }, [
       holder,
       el('div', { class: 'thumb-bar' }, [
         el('span', {}, String(i + 1)),
@@ -1287,8 +1311,13 @@ function moreMenu(anchor) {
     { label: 'Export notebook as PDF', icon: 'share', fn: exportNotebook },
     { label: 'Export this page as image', icon: 'image', fn: exportPageImage },
     '-',
-    { label: 'Theme…', icon: 'palette', fn: () => {
-      const m = custom([el('h3', {}, 'Theme'), themePicker(settings.theme || 'paper', id => { settings.theme = id; saveSettings(); applyTheme(id); })]);
+    { label: 'Theme & font…', icon: 'palette', fn: () => {
+      const m = custom([el('h3', {}, 'Theme & font'),
+        themePicker(settings.theme || 'paper', (id, at) => {
+          withReveal(at, () => { settings.theme = id; saveSettings(); applyTheme(id); });
+        }),
+        el('h4', {}, 'Font'),
+        fontPicker(settings.font || 'system', id => { settings.font = id; saveSettings(); applyFont(id); })]);
       m.box.classList.add('wide');
     } },
     { label: 'Rename notebook', icon: 'rename', fn: rename },
@@ -1358,6 +1387,8 @@ function bindUI() {
   for (const t of TOOLS) R.tools.append(btn({ 'data-tool': t, 'aria-label': LABELS[t], onclick: () => setTool(t) }, t, LABELS[t]));
   R.tools.append(btn({ 'aria-label': 'Insert photo', onclick: insertImage }, 'image', 'Photo'));
   updateToolInk();
+  R.tools.prepend(el('div', { class: 'tool-pill', 'aria-hidden': 'true' }));
+  new ResizeObserver(() => movePill(false)).observe(R.tools);
   $('#edBack').innerHTML = icons.back + '<span>Library</span>';
   $('#edBack').onclick = closeEditor;
   $('#delPageBtn').innerHTML = icons.trash + '<span>Delete</span>'; $('#delPageBtn').onclick = () => deletePage(S.idx);
