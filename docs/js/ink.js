@@ -150,6 +150,33 @@ function paintPencil(ctx, stroke) {
 // Pencil strokes are made of many small marks, so each finished stroke is painted once into its own small
 // image (per zoom level) and reused. Redraws after erasing, undo or page turns stay fast.
 const pencilCache = new WeakMap();
+// All the cached pictures together stay under a memory budget. The least recently drawn go first, and a
+// picture drawn in the last half second is never dropped (so a page full of shading can't thrash).
+const PENCIL_BUDGET = 64e6;                 // bytes (about 16 million pixels)
+const pencilLRU = new Map();                // entry -> { stroke, scale }
+let pencilBytes = 0;
+function dropPencilEntry(entry) {
+  const info = pencilLRU.get(entry);
+  if (!info) return;
+  pencilLRU.delete(entry);
+  pencilBytes -= entry.bytes;
+  const byScale = pencilCache.get(info.stroke);
+  if (byScale && byScale.get(info.scale) === entry) byScale.delete(info.scale);
+  entry.canvas.width = entry.canvas.height = 0;   // Safari frees canvas memory right away when it's sized to 0
+}
+function makeRoomFor(bytes) {
+  const now = performance.now();
+  for (const entry of pencilLRU.keys()) {
+    if (pencilBytes + bytes <= PENCIL_BUDGET) return true;
+    if (now - entry.used < 500) return false;     // everything left is on screen right now
+    dropPencilEntry(entry);
+  }
+  return pencilBytes + bytes <= PENCIL_BUDGET;
+}
+export function clearInkCaches() {
+  for (const entry of [...pencilLRU.keys()]) dropPencilEntry(entry);
+  imgCache.clear();
+}
 function drawPencil(ctx, stroke, alpha) {
   const m = ctx.getTransform();
   const scale = Math.round(Math.hypot(m.a, m.b) * 100) / 100 || 1;
@@ -163,16 +190,19 @@ function drawPencil(ctx, stroke, alpha) {
     const [a, b, c, d] = computeBBox(stroke.points);
     const x0 = a - reach, y0 = b - reach, w = c - a + reach * 2, h = d - b + reach * 2;
     const cw = Math.ceil(w * scale), ch = Math.ceil(h * scale);
-    if (cw * ch > 9e6 || cw < 1 || ch < 1) { ctx.save(); ctx.globalAlpha = alpha; paintPencil(ctx, stroke); ctx.restore(); return; }
+    if (cw * ch > 9e6 || cw < 1 || ch < 1 || !makeRoomFor(cw * ch * 4)) { ctx.save(); ctx.globalAlpha = alpha; paintPencil(ctx, stroke); ctx.restore(); return; }
     const off = document.createElement('canvas');
     off.width = cw; off.height = ch;
     const octx = off.getContext('2d');
     octx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
     paintPencil(octx, stroke);
-    entry = { canvas: off, x0, y0, w: cw / scale, h: ch / scale };
-    if (byScale.size >= 2) byScale.delete(byScale.keys().next().value); // keep the screen + one other size (thumbnails/export)
+    entry = { canvas: off, x0, y0, w: cw / scale, h: ch / scale, bytes: cw * ch * 4, used: 0 };
+    if (byScale.size >= 2) dropPencilEntry(byScale.values().next().value); // keep the screen + one other size (thumbnails/export)
     byScale.set(scale, entry);
-  }
+    pencilLRU.set(entry, { stroke, scale });
+    pencilBytes += entry.bytes;
+  } else { const info = pencilLRU.get(entry) || { stroke, scale }; pencilLRU.delete(entry); pencilLRU.set(entry, info); }   // most recently drawn goes last
+  entry.used = performance.now();
   ctx.globalAlpha = alpha;
   ctx.drawImage(entry.canvas, entry.x0, entry.y0, entry.w, entry.h);
 }
@@ -239,7 +269,12 @@ export function drawStroke(ctx, stroke, alpha = 1) {
   ctx.restore();
 }
 
-export function invalidateStroke(stroke) { pathCache.delete(stroke); pencilCache.delete(stroke); }
+export function invalidateStroke(stroke) {
+  pathCache.delete(stroke);
+  const byScale = pencilCache.get(stroke);
+  if (byScale) for (const entry of [...byScale.values()]) dropPencilEntry(entry);
+  pencilCache.delete(stroke);
+}
 
 function straightPath(points) {
   const p = new Path2D();
@@ -261,6 +296,8 @@ export function drawContent(ctx, page, opts = {}) {
 }
 
 const imgCache = new Map();
+// Let go of a decoded image (an imported PDF page can take 30 MB or more once decoded).
+export function forgetImage(src) { if (src) imgCache.delete(src); }
 export function loadImage(src, onload) {
   let img = imgCache.get(src);
   if (!img) {

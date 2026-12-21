@@ -436,8 +436,7 @@ function coverPicker(nb) {
 async function exportNb(nb) {
   const pr = progress('Preparing PDF…');
   try {
-    const pages = [];
-    for (const id of nb.pageIds) pages.push(await db.get('pages', id));
+    const pages = { count: nb.pageIds.length, get: i => db.get('pages', nb.pageIds[i]).then(p => { p.images = p.images || []; p.texts = p.texts || []; return p; }) };
     const blob = await exportPDF(pages, (i, n) => pr.set(`Rendering page ${i} of ${n}…`));
     pr.close();
     await shareOrDownload(blob, nb.title + '.pdf');

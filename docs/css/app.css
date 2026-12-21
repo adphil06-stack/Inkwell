@@ -164,7 +164,7 @@ svg { width: 22px; height: 22px; display: block; }
 .thumb { cursor: pointer; }
 .thumb-img { aspect-ratio: .707; background: #fff; border-radius: 4px; box-shadow: 0 1px 6px rgba(0,0,0,.15); overflow: hidden; border: 2px solid transparent; }
 .thumb.on .thumb-img { border-color: var(--accent); }
-.thumb-img canvas { width: 100%; height: 100%; display: block; object-fit: contain; }
+.thumb-img canvas, .thumb-img img { width: 100%; height: 100%; display: block; object-fit: contain; }
 .thumb-bar { display: flex; align-items: center; gap: 2px; margin-top: 4px; font-size: 13px; color: var(--muted); }
 .thumb-bar span { flex: 1; }
 .mini { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; font-size: 15px; }

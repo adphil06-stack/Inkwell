@@ -1,5 +1,5 @@
 // Rendering pages to images, PDF import (annotate PDFs) and PDF export.
-import { drawTemplate, drawContent, drawTexts, loadImage, drawRotatedImage } from './ink.js';
+import { drawTemplate, drawContent, drawTexts, loadImage, drawRotatedImage, forgetImage } from './ink.js';
 import { newPage, PAGE_W } from './db.js';
 
 const bgUrls = new Map();
@@ -8,6 +8,18 @@ export function bgURL(page) {
   let url = bgUrls.get(page.bg);
   if (!url) { url = URL.createObjectURL(page.bg); bgUrls.set(page.bg, url); }
   return url;
+}
+
+// Free a page's decoded background and pictures once it's off screen. Anything the page `keep` also uses stays.
+export function releasePage(page, keep = null) {
+  const keepSrc = new Set(keep ? (keep.images || []).map(i => i.src) : []);
+  if (page.bg && bgUrls.has(page.bg) && !(keep && keep.bg === page.bg)) {
+    const url = bgUrls.get(page.bg);
+    bgUrls.delete(page.bg);
+    forgetImage(url);
+    setTimeout(() => URL.revokeObjectURL(url), 3000);   // anything still drawing it finishes first
+  }
+  for (const im of page.images || []) if (!keepSrc.has(im.src)) forgetImage(im.src);
 }
 
 function whenLoaded(img) {
@@ -84,12 +96,15 @@ function loadJsPDF() {
   return jspdfPromise;
 }
 
+// pages: an array, or { count, get(i), keep } to load one page at a time (the whole notebook is never in memory).
 export async function exportPDF(pages, onProgress = () => {}) {
   const { jsPDF } = await loadJsPDF();
+  const count = Array.isArray(pages) ? pages.length : pages.count;
+  const keep = Array.isArray(pages) ? null : pages.keep;
   let pdf = null;
-  for (let i = 0; i < pages.length; i++) {
-    onProgress(i + 1, pages.length);
-    const page = pages[i];
+  for (let i = 0; i < count; i++) {
+    onProgress(i + 1, count);
+    const page = Array.isArray(pages) ? pages[i] : await pages.get(i);
     const wPt = 595.28, hPt = wPt * page.height / page.width;
     const orient = hPt >= wPt ? 'p' : 'l';
     if (!pdf) pdf = new jsPDF({ orientation: orient, unit: 'pt', format: [wPt, hPt], compress: true });
@@ -97,6 +112,7 @@ export async function exportPDF(pages, onProgress = () => {}) {
     const c = await renderPageCanvas(page, 1654);
     pdf.addImage(c.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, wPt, hPt, undefined, 'FAST');
     c.width = c.height = 0;
+    if (!keep || keep.id !== page.id) releasePage(page, keep);
   }
   return pdf.output('blob');
 }

@@ -2,9 +2,9 @@
 import { db, uid, newPage } from './db.js';
 import {
   drawTemplate, drawContent, drawStroke, invalidateStroke, strokeHit, strokeInLasso, strokeReach, eraseFromStroke, distToSeg,
-  pointInPolygon, computeBBox, recognizeShape, loadImage, TEMPLATES, PAPER_COLORS, drawRotatedImage, textBounds, rotatePageCW,
+  pointInPolygon, computeBBox, recognizeShape, loadImage, TEMPLATES, PAPER_COLORS, drawRotatedImage, textBounds, rotatePageCW, clearInkCaches,
 } from './ink.js';
-import { renderPageCanvas, bgURL, exportPDF, shareOrDownload } from './export.js';
+import { renderPageCanvas, bgURL, exportPDF, shareOrDownload, releasePage } from './export.js';
 import { Recorder, fmtTime } from './audio.js';
 import { importFile, IMPORT_ACCEPT } from './slides.js';
 import { planCleanup } from './refine.js';
@@ -101,23 +101,43 @@ async function closeEditor() {
     const first = await getPage(0);
     const c = await renderPageCanvas(first, 320);
     S.nb.thumb = c.toDataURL('image/jpeg', 0.8);
+    c.width = c.height = 0;
     await db.put('notebooks', S.nb);
   }
   R.view.hidden = true;
   R.pagesPanel.hidden = true;
+  // hand the notebook's memory back: page images, cached drawings and the three big canvases
+  for (const p of S.cache.values()) releasePage(p);
+  clearInkCaches();
+  for (const c of [R.bg, R.ink, R.live]) c.width = c.height = 1;
+  R.pagesPanel.querySelectorAll('canvas').forEach(c => { c.width = c.height = 0; });
   const done = S.onExit;
   S = null;
   done && done();
 }
 
 // ---------- Pages ----------
+// Only the last few pages you've used stay in memory; the rest are read back from storage when needed.
+// (Every page is saved before you leave it, so nothing is lost.)
+const KEEP_PAGES = 6;
 async function getPage(i) {
   const id = S.nb.pageIds[i];
-  if (S.cache.has(id)) return S.cache.get(id);
+  if (S.cache.has(id)) { const p = S.cache.get(id); S.cache.delete(id); S.cache.set(id, p); return p; }
   const p = await db.get('pages', id);
   p.images = p.images || []; p.texts = p.texts || [];
+  if (!S) return p;
+  if (S.cache.has(id)) return S.cache.get(id);     // loaded twice at once: keep the first copy
   S.cache.set(id, p);
+  trimPages();
   return p;
+}
+function trimPages() {
+  for (const [id, p] of S.cache) {
+    if (S.cache.size <= KEEP_PAGES) break;
+    if (p === S.page) continue;
+    S.cache.delete(id);
+    releasePage(p, S.page);
+  }
 }
 
 async function gotoPage(i, refit = false) {
@@ -240,7 +260,29 @@ async function saveNotebook() { S.nb.updated = Date.now(); await db.put('noteboo
 async function flush() { if (S && S.saveTimer) { clearTimeout(S.saveTimer); await save(); } }
 
 // ---------- Undo / redo ----------
-const snapshot = () => structuredClone({ strokes: S.page.strokes, texts: S.page.texts, images: S.page.images, width: S.page.width, height: S.page.height, bgRot: S.page.bgRot || 0 });
+// Undo snapshots share everything that didn't change. Stroke point lists are never edited in place (an edit
+// always makes a new list), so a snapshot only needs a small copy of each stroke's fields, and a stroke
+// that hasn't changed reuses the copy from the last snapshot. 60 undo steps cost about as much as one page.
+const snapCopies = new WeakMap();
+function sameFields(a, b) {
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  for (const k of ka) if (a[k] !== b[k]) return false;
+  return true;
+}
+function snapItem(o) {
+  const prev = snapCopies.get(o);
+  if (prev && sameFields(prev, o)) return prev;
+  const c = Object.freeze({ ...o });
+  snapCopies.set(o, c);
+  return c;
+}
+const snapshot = () => ({
+  strokes: S.page.strokes.map(snapItem), texts: S.page.texts.map(snapItem), images: S.page.images.map(snapItem),
+  width: S.page.width, height: S.page.height, bgRot: S.page.bgRot || 0,
+});
+// Restoring makes fresh, editable copies, so later edits never change the saved history.
+const thaw = snap => ({ ...snap, strokes: snap.strokes.map(o => ({ ...o })), texts: snap.texts.map(o => ({ ...o })), images: snap.images.map(o => ({ ...o })) });
 function pushUndo() {
   S.h.undo.push(snapshot());
   if (S.h.undo.length > 60) S.h.undo.shift();
@@ -248,6 +290,7 @@ function pushUndo() {
   updateChrome();
 }
 function restore(snap) {
+  snap = thaw(snap);
   const turned = snap.width !== S.page.width || snap.height !== S.page.height || (snap.bgRot || 0) !== (S.page.bgRot || 0);
   Object.assign(S.page, snap);
   clearSelection();
@@ -320,10 +363,11 @@ function layoutCanvases(force = false) {
   const W = S.page.width, H = S.page.height;
   R.sheet.style.width = W + 'px';
   R.sheet.style.height = H + 'px';
-  for (const c of [R.bg, R.ink, R.live]) {
+  for (const c of [R.bg, R.ink]) {
     c.width = Math.round(W * r); c.height = Math.round(H * r);
     c.style.width = W + 'px'; c.style.height = H + 'px';
   }
+  S.liveRect = null;
   renderBg();
   renderInk();
 }
@@ -360,12 +404,33 @@ let liveQueued = false;
 function scheduleLive() { if (liveQueued) return; liveQueued = true; requestAnimationFrame(drawLive); }
 function clearLive() { R.liveCtx.setTransform(1, 0, 0, 1, 0, 0); R.liveCtx.clearRect(0, 0, R.live.width, R.live.height); }
 
+// The live layer (the stroke you're drawing, eraser ring, lasso, hover dot) only covers the part of the page
+// on screen plus a margin, not the whole page, so zooming in doesn't make it huge. Its edges snap to a
+// coarse grid so ordinary panning rarely needs a new canvas.
+function placeLive() {
+  const v = S.view, r = S.rect || stageRect(), W = S.page.width, H = S.page.height;
+  const pad = Math.max(r.width, r.height) * 0.5 / v.s, g = 256;
+  const x0 = Math.max(0, Math.floor((-v.tx / v.s - pad) / g) * g);
+  const y0 = Math.max(0, Math.floor((-v.ty / v.s - pad) / g) * g);
+  const x1 = Math.min(W, Math.ceil(((r.width - v.tx) / v.s + pad) / g) * g);
+  const y1 = Math.min(H, Math.ceil(((r.height - v.ty) / v.s + pad) / g) * g);
+  const L = S.liveRect;
+  if (L && L.x0 === x0 && L.y0 === y0 && L.x1 === x1 && L.y1 === y1 && L.r === S.r) return;
+  S.liveRect = { x0, y0, x1, y1, r: S.r };
+  const c = R.live, w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
+  const pw = Math.max(1, Math.round(w * S.r)), ph = Math.max(1, Math.round(h * S.r));
+  if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+  c.style.left = x0 + 'px'; c.style.top = y0 + 'px'; c.style.width = w + 'px'; c.style.height = h + 'px';
+}
+
 function drawLive() {
   liveQueued = false;
   if (!S) return;
   const ctx = R.liveCtx;
+  placeLive();
   clearLive();
-  ctx.setTransform(S.r, 0, 0, S.r, 0, 0);
+  const L = S.liveRect;
+  ctx.setTransform(S.r, 0, 0, S.r, -L.x0 * S.r, -L.y0 * S.r);   // same scale as the ink layer, shifted to the visible area
   if (S.mode === 'draw' && S.cur) {
     invalidateStroke(S.cur);
     drawStroke(ctx, S.cur);
@@ -1127,6 +1192,7 @@ async function insertImage() {
   URL.revokeObjectURL(url);
   const src = file.type === 'image/png' && file.size < 1.5e6 ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.86);
   const w = Math.min(640, S.page.width * 0.6), h = w * c.height / c.width;
+  c.width = c.height = 0;
   const r = stageRect();
   const cx = (r.width / 2 - S.view.tx) / S.view.s, cy = (r.height / 2 - S.view.ty) / S.view.s;
   const im = { id: uid(), x: cx - w / 2, y: Math.max(20, cy - h / 2), w, h, src };
@@ -1384,8 +1450,12 @@ async function drawThumb(holder) {
   if (i === S.idx) await flush();
   const page = await getPage(i);
   const c = await renderPageCanvas(page, 150);
+  // keep a small JPEG instead of a live canvas (Safari limits how much canvas memory a page may hold)
+  const img = el('img', { src: c.toDataURL('image/jpeg', 0.85), alt: '', draggable: 'false' });
+  c.width = c.height = 0;
+  if (!S) return;
   holder.innerHTML = '';
-  holder.append(c);
+  holder.append(img);
 }
 function markCurrentThumb() {
   $$('.thumb', R.pagesPanel).forEach(t => t.classList.toggle('on', +t.dataset.i === S.idx));
@@ -1497,8 +1567,7 @@ async function exportNotebook() {
   await flush();
   const pr = progress('Preparing PDF…');
   try {
-    const pages = [];
-    for (let i = 0; i < S.nb.pageIds.length; i++) pages.push(await getPage(i));
+    const pages = { count: S.nb.pageIds.length, get: i => getPage(i), keep: S.page };
     const blob = await exportPDF(pages, (i, n) => pr.set(`Rendering page ${i} of ${n}…`));
     pr.close();
     await shareOrDownload(blob, safeName(S.nb.title) + '.pdf');
@@ -1508,6 +1577,7 @@ async function exportPageImage() {
   await flush();
   const c = await renderPageCanvas(S.page, 2000);
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  c.width = c.height = 0;
   await shareOrDownload(blob, `${safeName(S.nb.title)} page ${S.idx + 1}.png`);
 }
 const safeName = s => s.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'Notebook';
