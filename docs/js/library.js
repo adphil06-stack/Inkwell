@@ -201,7 +201,7 @@ function renderFolders(folders, notebooks) {
 }
 
 async function newFolder() {
-  const name = await prompt('New folder', '', 'e.g. FIN 370');
+  const name = await prompt('New folder', '', 'e.g. Biology, Work, Ideas');
   if (!name) return;
   const f = { id: uid(), name, created: Date.now() };
   await db.put('folders', f);
