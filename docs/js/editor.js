@@ -1,7 +1,7 @@
 // Notebook editor: Apple Pencil input, gestures, tools, selection, pages and audio replay.
 import { db, uid, newPage } from './db.js';
 import {
-  drawTemplate, drawContent, drawStroke, invalidateStroke, strokeHit, strokeInLasso, strokeReach,
+  drawTemplate, drawContent, drawStroke, invalidateStroke, strokeHit, strokeInLasso, strokeReach, eraseFromStroke, distToSeg,
   pointInPolygon, computeBBox, recognizeShape, loadImage, TEMPLATES, PAPER_COLORS, drawRotatedImage, textBounds, rotatePageCW,
 } from './ink.js';
 import { renderPageCanvas, bgURL, exportPDF, shareOrDownload } from './export.js';
@@ -23,11 +23,11 @@ const DEFAULTS = {
   edgeArrows: true,        // tap arrows on the screen edges to turn pages
   tool: 'pen',
   tools: {
-    pen: { color: '#4a4a52', size: 5, style: 'ballpoint' },
+    pen: { color: '#000000', size: 5, style: 'ballpoint' },
     highlighter: { color: '#ffe14d', size: 28 },
-    eraser: { size: 24 },
-    shape: { color: '#4a4a52', size: 5 },
-    text: { color: '#4a4a52', size: 32 },
+    eraser: { size: 24, mode: 'stroke' },   // 'stroke' = whole line, 'smooth' = only what you rub over
+    shape: { color: '#000000', size: 5 },
+    text: { color: '#000000', size: 32 },
   },
 };
 export const settings = (() => {
@@ -39,12 +39,12 @@ export const settings = (() => {
 export function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
 
 // 10 everyday colors on the toolbar; the rainbow button opens the full picker.
-// Pastel palette — soft, but still dark enough to read on white paper. The rainbow button opens every color.
-const PEN_COLORS = ['#4a4a52', '#8b93a7', '#7f9cf5', '#6fbfe8', '#6fc7a1', '#ef8a8a', '#f2a964', '#e5c25a', '#ad8ee8', '#ee9cc2'];
+// True black plus a pastel palette — soft, but still dark enough to read on white paper. The rainbow button opens every color.
+const PEN_COLORS = ['#000000', '#8b93a7', '#7f9cf5', '#6fbfe8', '#6fc7a1', '#ef8a8a', '#f2a964', '#e5c25a', '#ad8ee8', '#ee9cc2'];
 const HL_COLORS = ['#fff3a3', '#ffd6a5', '#ffc6e0', '#ffc2c2', '#e3d3ff', '#cdeaff', '#c8f2ea', '#cdf5d0', '#e9f7b8', '#e6e8ec'];
 // Old bold colors map to their pastel version, so saved choices carry over.
 const OLD_TO_PASTEL = {
-  '#1d1d1f': '#4a4a52', '#6b6f76': '#8b93a7', '#1f5fbf': '#7f9cf5', '#2fa8e0': '#6fbfe8', '#2f8f4e': '#6fc7a1', '#d23a3a': '#ef8a8a',
+  '#1d1d1f': '#000000', '#4a4a52': '#000000', '#6b6f76': '#8b93a7', '#1f5fbf': '#7f9cf5', '#2fa8e0': '#6fbfe8', '#2f8f4e': '#6fc7a1', '#d23a3a': '#ef8a8a',
   '#e07b1a': '#f2a964', '#e2b100': '#e5c25a', '#7d3cc4': '#ad8ee8', '#d63c8a': '#ee9cc2',
   '#ffe14d': '#fff3a3', '#ffb35c': '#ffd6a5', '#ff8fc8': '#ffc6e0', '#ff8a8a': '#ffc2c2', '#c9a7ff': '#e3d3ff', '#8fd3ff': '#cdeaff',
   '#7fe8d8': '#c8f2ea', '#8ef0a0': '#cdf5d0', '#d4f27a': '#e9f7b8', '#cfd3d9': '#e6e8ec',
@@ -680,11 +680,36 @@ const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 function roundPoint([x, y, p, t, az]) { return t ? [r1(x), r1(y), r2(p), r2(t), r2(az)] : [r1(x), r1(y), r2(p)]; }
 
 function eraseAt(x, y) {
+  const [px, py] = S.eraserPos || [x, y];   // erase along the path since the last move, so fast swipes leave no gaps
   S.eraserPos = [x, y];
   const r = settings.tools.eraser.size / 2;
-  const hits = S.page.strokes.filter(s => strokeHit(s, x, y, r));
+  const startUndo = () => { if (!S.erased) { pushUndo(); S.erased = true; } };
+
+  if (settings.tools.eraser.mode === 'smooth') {
+    // Smooth erase: rub out only the ink under the eraser; the rest of each line stays.
+    let changedAny = false;
+    const out = [];
+    for (const s of S.page.strokes) {
+      const pieces = eraseFromStroke(s, px, py, x, y, r);
+      if (pieces === null) { out.push(s); continue; }
+      if (!changedAny) { startUndo(); changedAny = true; }
+      for (const pc of pieces) { pc.id = uid(); const reach = strokeReach(pc); if (reach > pc.size) pc.reach = Math.round(reach * 10) / 10; else delete pc.reach; out.push(pc); }
+    }
+    if (changedAny) { S.page.strokes = out; renderInkSoon(); }
+    return;
+  }
+
+  // Whole-line erase: any stroke the eraser touches disappears.
+  const hits = S.page.strokes.filter(s => {
+    const rr = r + (s.reach || s.size) / 2;
+    const [a, b, c, d] = s.bbox || computeBBox(s.points);
+    if (Math.max(px, x) < a - rr || Math.min(px, x) > c + rr || Math.max(py, y) < b - rr || Math.min(py, y) > d + rr) return false;
+    const p = s.points;
+    if (p.length === 1) return distToSeg(p[0][0], p[0][1], px, py, x, y) <= rr;
+    return strokeHit(s, x, y, r) || p.some(q => distToSeg(q[0], q[1], px, py, x, y) <= rr);
+  });
   if (!hits.length) return;
-  if (!S.erased) { pushUndo(); S.erased = true; }
+  startUndo();
   const gone = new Set(hits);
   S.page.strokes = S.page.strokes.filter(s => !gone.has(s));
   renderInkSoon();
@@ -1183,6 +1208,14 @@ function buildOptions() {
       label: label + (id === conf.style ? '  ✓' : ''), icon: id === 'pencil' ? 'pen' : id === 'brush' ? 'highlighter' : 'pen', fn: () => setOpt('style', id),
     })), btn);
     o.append(btn);
+  }
+  if (tool === 'eraser') {
+    o.append(el('span', { class: 'sep' }));
+    const seg = el('div', { class: 'seg eraser-mode' });
+    for (const [id, label] of [['stroke', 'Whole line'], ['smooth', 'Smooth']]) {
+      seg.append(el('button', { class: (conf.mode || 'stroke') === id ? 'on' : '', onclick: () => setOpt('mode', id) }, label));
+    }
+    o.append(seg);
   }
   if (tool === 'shape') o.append(el('span', { class: 'hint' }, 'Draw a rough line, circle, rectangle or triangle.'));
   if (tool === 'text') o.append(el('span', { class: 'hint' }, 'Tap the page to add text.'));

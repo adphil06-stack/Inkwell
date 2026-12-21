@@ -74,7 +74,10 @@ export function strokeOutline(stroke) {
   let pts = stroke.points;
   // Brush: tilting the Pencil spreads the bristles, so the line gets wider.
   if (stroke.style === 'brush' && stroke.pressure) pts = pts.map(q => [q[0], q[1], Math.min(1, q[2] + 0.55 * (q[3] || 0))]);
-  return getStroke(pts, { size: stroke.size, ...style, simulatePressure: !stroke.pressure, last: true });
+  const opts = { size: stroke.size, ...style, simulatePressure: !stroke.pressure, last: true };
+  if (stroke.cutStart) opts.start = { taper: 0, cap: true };
+  if (stroke.cutEnd) opts.end = { taper: 0, cap: true };
+  return getStroke(pts, opts);
 }
 
 // ---- Pencil style: pressure sets darkness, tilt shades wide and light like a real pencil on its side ----
@@ -347,7 +350,7 @@ export function computeBBox(points, pad = 0) {
   return [a - pad, b - pad, c + pad, d + pad];
 }
 
-function distToSeg(px, py, ax, ay, bx, by) {
+export function distToSeg(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay;
   const len = dx * dx + dy * dy;
   let t = len ? ((px - ax) * dx + (py - ay) * dy) / len : 0;
@@ -364,6 +367,58 @@ export function strokeHit(stroke, x, y, r) {
   if (p.length === 1) return Math.hypot(p[0][0] - x, p[0][1] - y) <= rr;
   for (let i = 1; i < p.length; i++) if (distToSeg(x, y, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) <= rr) return true;
   return false;
+}
+
+// ---- Smooth (partial) eraser ----
+// Removes only the part of a stroke under the eraser's path (the segment a→b, radius r).
+// Returns null if the stroke isn't touched, otherwise the list of pieces that remain (maybe none).
+// Original points are kept as they are (so line weight doesn't change); new points are added only
+// exactly where the eraser edge cuts the line.
+export function eraseFromStroke(stroke, ax, ay, bx, by, r) {
+  const rr = r + Math.min(stroke.size, 40) * 0.3;
+  const [x0, y0, x1, y1] = stroke.bbox || computeBBox(stroke.points);
+  if (Math.max(ax, bx) < x0 - rr || Math.min(ax, bx) > x1 + rr || Math.max(ay, by) < y0 - rr || Math.min(ay, by) > y1 + rr) return null;
+  const inside = q => distToSeg(q[0], q[1], ax, ay, bx, by) <= rr;
+  const lerp = (p, q, t) => p.map((v, i) => (q[i] === undefined ? v : v + (q[i] - v) * t));
+  // split long segments so a small eraser can't slip between two far-apart points
+  const pts = [];
+  const src = stroke.points;
+  for (let i = 0; i < src.length; i++) {
+    if (i) {
+      const a = src[i - 1], b = src[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.floor(d / Math.max(2, rr * 0.5));
+      for (let k = 1; k < n; k++) pts.push(lerp(a, b, k / n));
+    }
+    pts.push(src[i]);
+  }
+  const flags = pts.map(inside);
+  if (!flags.includes(true)) return null;
+  const edge = (a, b, aIn) => { // binary search for where the eraser edge crosses a→b
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 10; k++) { const m = (lo + hi) / 2; if (inside(lerp(a, b, m)) === aIn) lo = m; else hi = m; }
+    return lerp(a, b, (lo + hi) / 2);
+  };
+  const pieces = [];
+  let cur = null, cutStart = false;
+  for (let i = 0; i < pts.length; i++) {
+    if (!flags[i]) {
+      if (!cur) { cur = []; cutStart = i > 0; if (i > 0) cur.push(edge(pts[i - 1], pts[i], true)); }
+      cur.push(pts[i]);
+    } else if (cur) {
+      cur.push(edge(pts[i - 1], pts[i], false));
+      pieces.push({ points: cur, cutStart, cutEnd: true });
+      cur = null;
+    }
+  }
+  if (cur) pieces.push({ points: cur, cutStart, cutEnd: !!stroke.cutEnd });
+  return pieces
+    .filter(pc => pc.points.length >= 2 && Math.hypot(pc.points.at(-1)[0] - pc.points[0][0], pc.points.at(-1)[1] - pc.points[0][1]) > 0.8)
+    .map(pc => {
+      const piece = { ...stroke, points: pc.points.map(q => q.map((v, i) => (i < 2 ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100))) };
+      piece.cutStart = pc.cutStart || !!stroke.cutStart; // the first piece keeps the original start
+      piece.cutEnd = pc.cutEnd;
+      piece.bbox = computeBBox(piece.points);
+      return piece;
+    });
 }
 
 export function pointInPolygon(x, y, poly) {

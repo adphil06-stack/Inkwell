@@ -363,6 +363,8 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 .size-bubble { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 64px; height: 32px; padding: 0 8px; border-radius: 10px; background: var(--bg); }
 .size-preview { display: block; border-radius: 50%; flex: none; transition: width .08s linear, height .08s linear; }
 .size-preview.text { border-radius: 0; color: var(--text); font-weight: 600; line-height: 1; }
+.seg.eraser-mode { flex: none; }
+.seg.eraser-mode button { padding: 6px 14px; white-space: nowrap; }
 .style-pick { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 8px; }
 .style-pick svg { width: 17px; height: 17px; }
 .style-pick .chev { width: 14px; height: 14px; opacity: .6; }
