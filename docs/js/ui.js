@@ -6,6 +6,7 @@ export const icons = {
   highlighter: P('<path d="M14 3.5l6.5 6.5-7.5 7.5H9.5V14z" fill="var(--tool-fill)"/><path d="M9.5 14l3.5 3.5"/><path d="M9.5 17.5L7 20h4z" fill="currentColor"/><rect x="2.5" y="20.3" width="19" height="2.6" rx="1.3" fill="var(--ink, #ffe14d)" stroke="none"/>'),
   eraser: P('<path d="M3.6 14.4l9.6-9.6a2 2 0 012.8 0l3.2 3.2a2 2 0 010 2.8L10 20H8.4z" fill="var(--tool-fill)"/><path d="M3.6 14.4L8.4 20H10l3.2-3.2-5.6-5.6z" fill="#f4a5b5"/><path d="M10 20h10"/>'),
   lasso: P('<ellipse cx="12.5" cy="9.5" rx="8" ry="5.5" stroke-dasharray="3.2 2.6"/><circle cx="7.6" cy="14.6" r="1.7" fill="currentColor"/><path d="M7.2 16.3c-.6 2 .2 3.8 2.3 4.9"/>'),
+  fill: P('<path style="fill:var(--ink,none)" d="M12.5 4.2c4.3-.9 7.9 1.700 7.700 5.600-.2 3.300-2.900 3.700-2.600 6.200.2 2.500-2.200 4.200-5.300 3.900-4.500-.4-8.300-2.600-8.500-6.500C3.600 9 7.600 5.200 12.500 4.200z"/>'),
   shape: P('<circle cx="7.5" cy="8" r="4.5" fill="var(--tool-fill)"/><path d="M17 3l4.2 7h-8.4z" fill="var(--tool-fill)"/><rect x="10.5" y="12.5" width="9" height="8.5" rx="1.5" fill="var(--tool-fill)"/>'),
   text: P('<rect x="2.8" y="3.5" width="18.4" height="17" rx="3" fill="var(--tool-fill)"/><path d="M7.5 8.2h9M12 8.2v8.6M10 16.8h4" stroke-width="2"/>'),
   image: P('<rect x="2.8" y="4" width="18.4" height="16" rx="2.5" fill="var(--tool-fill)"/><circle cx="8.5" cy="9.5" r="1.9" fill="#f2b632" stroke="none"/><path d="M3 17.5l5-4.5 4 3.5 3.5-3 5.7 5"/>'),

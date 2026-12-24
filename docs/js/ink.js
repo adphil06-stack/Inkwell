@@ -26,6 +26,8 @@ const PEN_STYLES = {
   pencil:    { thinning: 0.3, smoothing: 0.5, streamline: 0.4 }, // used only for crisp/outline fallbacks
 };
 
+const FEEL_2 = { ballpoint: 0.6, fountain: 0.8, brush: 0.92 };
+
 export function drawTemplate(ctx, page) {
   const { width: W, height: H } = page;
   const c = PAPER_COLORS[page.paperColor] || PAPER_COLORS.white;
@@ -74,7 +76,9 @@ export function strokeOutline(stroke) {
   let pts = stroke.points;
   // Brush: tilting the Pencil spreads the bristles, so the line gets wider.
   if (stroke.style === 'brush' && stroke.pressure) pts = pts.map(q => [q[0], q[1], Math.min(1, q[2] + 0.55 * (q[3] || 0))]);
-  const opts = { size: stroke.size, ...style, simulatePressure: !stroke.pressure, last: true };
+  // feel 2: stronger pressure response. Older strokes keep the look they were written with.
+  const feel = stroke.feel === 2 && FEEL_2[stroke.style] ? { thinning: FEEL_2[stroke.style] } : {};
+  const opts = { size: stroke.size, ...style, ...feel, simulatePressure: !stroke.pressure, last: true };
   if (stroke.cutStart) opts.start = { taper: 0, cap: true };
   if (stroke.cutEnd) opts.end = { taper: 0, cap: true };
   return getStroke(pts, opts);
@@ -242,8 +246,23 @@ function polylinePath(points) {
 
 const pathCache = new WeakMap();
 
+// Closed, gently rounded path around a fill's outline.
+export function fillPath(pts) {
+  const path = new Path2D(), n = pts.length, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  path.moveTo(...mid(pts[n - 1], pts[0]));
+  for (let i = 0; i < n; i++) path.quadraticCurveTo(pts[i][0], pts[i][1], ...mid(pts[i], pts[(i + 1) % n]));
+  path.closePath();
+  return path;
+}
 export function drawStroke(ctx, stroke, alpha = 1) {
   ctx.save();
+  if (stroke.tool === 'fill') {
+    let path = pathCache.get(stroke);
+    if (!path) { path = fillPath(stroke.points); pathCache.set(stroke, path); }
+    ctx.globalAlpha = alpha; ctx.fillStyle = stroke.color; ctx.fill(path);
+    ctx.restore();
+    return;
+  }
   if (stroke.tool === 'highlighter') {
     ctx.globalAlpha = 0.35 * alpha;
     ctx.globalCompositeOperation = 'multiply';
@@ -289,8 +308,9 @@ export function drawContent(ctx, page, opts = {}) {
     const img = loadImage(im.src, opts.onImageLoad);
     if (img.complete && img.naturalWidth) drawRotatedImage(ctx, img, im.x, im.y, im.w, im.h, im.rot || 0);
   }
-  for (const s of page.strokes) {
-    if (opts.skip && opts.skip.has(s.id)) continue;
+  // Fills first, so ink always stays visible on top of them
+  for (const fills of [true, false]) for (const s of page.strokes) {
+    if ((s.tool === 'fill') !== fills || (opts.skip && opts.skip.has(s.id))) continue;
     drawStroke(ctx, s, opts.alphaFor ? opts.alphaFor(s) : 1);
   }
 }

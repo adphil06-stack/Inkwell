@@ -550,3 +550,6 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 /* Skin tones row in the color picker */
 .color-grid.skin { grid-template-columns: repeat(8, 1fr); gap: 6px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 10px; }
 .color-grid.skin .swatch { width: 26px; height: 26px; }
+
+/* A pinch that touches a toolbar must not zoom the web page itself */
+.ed-top, .ed-opts, .ed-bottom { touch-action: pan-x; }
