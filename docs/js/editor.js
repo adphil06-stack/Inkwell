@@ -67,7 +67,7 @@ function refs() {
     view: $('#editor'), stage: $('#stage'), sheet: $('#sheet'),
     bg: $('#bgC'), ink: $('#inkC'), live: $('#liveC'), textLayer: $('#textLayer'), selLayer: $('#selLayer'),
     selMenu: $('#selMenu'), opts: $('#opts'), tools: $('#tools'), title: $('#edTitle'),
-    undo: $('#undoBtn'), redo: $('#redoBtn'), mic: $('#micBtn'), pageLabel: $('#pageLabel'),
+    undo: $('#undoBtn'), redo: $('#redoBtn'), mic: $('#micBtn'), pageLabel: $('#pageLabel'), zoom: $('#zoomRange'), zoomPct: $('#zoomPct'),
     pagesPanel: $('#pagesPanel'), audioBar: $('#audioBar'),
   });
   R.bgCtx = R.bg.getContext('2d');
@@ -348,6 +348,43 @@ function applyView() {
   R.sheet.style.transform = `translate(${v.tx}px, ${v.ty}px) scale(${v.s})`;
   R.sheet.style.setProperty('--inv', 1 / v.s);
   positionSelMenu();
+  paintZoom();
+}
+
+// ---------- Zoom slider (bottom left) ----------
+// 100% is the page fitted to the screen's width. The slider is logarithmic, so each bit of travel feels the
+// same, and it covers the same range as pinching.
+const ZOOM_MIN = 0.25, ZOOM_MAX = 8;
+const zoomToPos = z => Math.log(z / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN) * 1000;
+const posToZoom = p => ZOOM_MIN * Math.pow(ZOOM_MAX / ZOOM_MIN, p / 1000);
+function paintZoom() {
+  if (!(S.fit > 0)) return;
+  const z = S.view.s / S.fit, pos = Math.max(0, Math.min(1000, zoomToPos(z))), pct = Math.round(z * 100) + '%';
+  if (!S.zoomFrom) R.zoom.value = pos;            // don't fight the finger while it's dragging
+  R.zoom.style.setProperty('--fill', (pos / 10).toFixed(1) + '%');
+  R.zoom.setAttribute('aria-valuetext', pct);
+  R.zoomPct.textContent = pct;
+}
+function bindZoom() {
+  R.zoom.addEventListener('input', () => {
+    if (!S) return;
+    const r = stageRect(), cx = r.width / 2, cy = r.height / 2;
+    // the spot in the middle of the screen when the drag began stays in the middle
+    if (!S.zoomFrom) S.zoomFrom = [(cx - S.view.tx) / S.view.s, (cy - S.view.ty) / S.view.s];
+    let z = posToZoom(+R.zoom.value);
+    if (Math.abs(z - 1) < 0.03) z = 1;            // easy to land on exactly 100%
+    const s = S.fit * z, [px, py] = S.zoomFrom;
+    S.view = { s, tx: cx - px * s, ty: cy - py * s };
+    clampView(); applyView();
+    clearTimeout(S.zoomT); S.zoomT = setTimeout(settleZoom, 250);
+  });
+  R.zoom.addEventListener('change', settleZoom);
+  R.zoomPct.onclick = () => { fitWidth(); layoutCanvases(); rememberView(); };
+}
+function settleZoom() {      // redraw the page sharply at the new size, and remember the zoom
+  if (!S) return;
+  clearTimeout(S.zoomT); S.zoomFrom = null;
+  paintZoom(); layoutCanvases(); rememberView();
 }
 
 function targetRes() {
@@ -1612,6 +1649,7 @@ function bindUI() {
   $('#addPageBtn').innerHTML = icons.plus; $('#addPageBtn').onclick = () => addPage();
   $('#rotatePageBtn').innerHTML = icons.rotate; $('#rotatePageBtn').onclick = rotateCurrentPage;
   $('#pagesBtn').innerHTML = icons.pages;
+  bindZoom();
   $('#pagesBtn').onclick = () => { R.pagesPanel.hidden = !R.pagesPanel.hidden; if (!R.pagesPanel.hidden) buildPagesPanel(); };
 
   const st = R.stage;

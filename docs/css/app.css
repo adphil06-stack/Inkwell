@@ -538,3 +538,15 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 .selected .sel-check { background: var(--accent); border-color: #fff; color: #fff; }
 .selected .cover, .selected .folder-art { outline: 3px solid var(--accent); outline-offset: 4px; }
 .selected .folder-art { border-radius: 14px; }
+
+/* Zoom slider (bottom bar, left). Equal sides keep the page number centered. */
+.bar-side { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.bar-side.end { justify-content: flex-end; }
+.zoom-slider input[type=range] { width: 150px; }
+.zoom-pct { min-width: 54px; height: 34px; border-radius: 10px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.zoom-pct:active { background: var(--accent-soft); }
+@media (max-width: 960px) { .zoom-slider input[type=range] { width: 120px; } }
+@media (max-width: 560px) { .zoom-slider input[type=range] { width: 70px; } .zoom-pct { min-width: 44px; } }
+/* Skin tones row in the color picker */
+.color-grid.skin { grid-template-columns: repeat(8, 1fr); gap: 6px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 10px; }
+.color-grid.skin .swatch { width: 26px; height: 26px; }

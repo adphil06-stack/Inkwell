@@ -112,6 +112,8 @@ export function actions(title, items, anchor = null) {
 }
 
 // In-app color picker (instead of the iPad's system picker), opened from a button.
+// Light to deep.
+const SKIN_TONES = ['#fde3d0', '#f6cfb0', '#e8b48c', '#d49a6e', '#b97a50', '#96603c', '#6f442b', '#46291b'];
 export function colorPicker(anchor, current, onPick) {
   const hues = [0, 25, 45, 60, 90, 140, 175, 200, 220, 260, 285, 320];
   const rows = [[92, 70], [80, 55], [65, 45], [55, 33]];
@@ -121,7 +123,9 @@ export function colorPicker(anchor, current, onPick) {
   for (const [sat, light] of rows) for (const h of hues) add(hslHex(h, sat, light));
   const grayRow = el('div', { class: 'color-grid grays' });
   for (const g of grays) grayRow.append(el('button', { class: 'swatch' + (g === current ? ' on' : ''), style: `--c:${g}`, 'aria-label': g, onclick: () => { onPick(g); m.close(); } }));
-  const m = modal([el('div', { class: 'pop-title' }, 'Color'), grid, grayRow], { anchor });
+  const skinRow = el('div', { class: 'color-grid skin', role: 'group', 'aria-label': 'Skin tones' });
+  for (const c of SKIN_TONES) skinRow.append(el('button', { class: 'swatch' + (c === (current || '').toLowerCase() ? ' on' : ''), style: `--c:${c}`, 'aria-label': 'Skin tone ' + c, onclick: () => { onPick(c); m.close(); } }));
+  const m = modal([el('div', { class: 'pop-title' }, 'Color'), grid, grayRow, skinRow], { anchor });
 }
 function hslHex(h, s, l) {
   s /= 100; l /= 100;

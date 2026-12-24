@@ -92,14 +92,20 @@
     </div>
     <div id="audioBar" class="audio-bar" hidden></div>
     <footer class="ed-bottom">
-      <button id="pagesBtn" class="icon-btn" aria-label="Pages"></button>
-      <span class="grow"></span>
+      <div class="bar-side">
+        <button id="pagesBtn" class="icon-btn" aria-label="Pages"></button>
+        <div class="size-slider zoom-slider">
+          <input id="zoomRange" type="range" min="0" max="1000" step="1" aria-label="Zoom">
+          <button id="zoomPct" class="zoom-pct" aria-label="Fit page to width" title="Fit page to width"></button>
+        </div>
+      </div>
       <button id="prevPage" class="icon-btn" aria-label="Previous page"></button>
       <span id="pageLabel" class="page-label"></span>
       <button id="nextPage" class="icon-btn" aria-label="Next page"></button>
-      <span class="grow"></span>
+      <div class="bar-side end">
       <button id="rotatePageBtn" class="icon-btn" aria-label="Rotate page 90 degrees" title="Rotate page"></button>
       <button id="addPageBtn" class="icon-btn" aria-label="Add page"></button>
+      </div>
     </footer>
   </section>
 
