@@ -665,7 +665,9 @@ function penPoint(x, y, ev) {
 }
 
 // Show pressure in the line while it's being drawn, not only once the Pencil lifts.
-function livePressure(c) { if (settings.pressure) { c.pressure = true; c.feel = 2; } }
+// Fountain and Brush respond to pressure (and Pencil shading gets darker); Ballpoint keeps an even line.
+const usesPressure = c => settings.pressure && ['fountain', 'brush', 'pencil'].includes(c.style);
+function livePressure(c) { if (usesPressure(c)) { c.pressure = true; c.feel = 2; } }
 function beginTool(e) {
   penForce = 0; movePressure = e.pressure;
   R.stage.classList.add('writing'); clearTimeout(S.writingT); clearTimeout(S.cleanT);
@@ -830,7 +832,7 @@ function commitStroke(ptr) {
       if (hit) { seekAudio(hit.ts - S.play.rec.created - 1000); return; }
     }
   }
-  c.pressure = c._pen && settings.pressure && c._real;
+  c.pressure = !!(c._pen && c._real && usesPressure(c));
   if (c.pressure) c.feel = 2;
   if (S.tool === 'shape' && !c.snapped) {
     const sh = recognizeShape(c.points);

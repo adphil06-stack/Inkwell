@@ -26,7 +26,7 @@ const PEN_STYLES = {
   pencil:    { thinning: 0.3, smoothing: 0.5, streamline: 0.4 }, // used only for crisp/outline fallbacks
 };
 
-const FEEL_2 = { ballpoint: 0.6, fountain: 0.8, brush: 0.92 };
+const FEEL_2 = { fountain: 0.8, brush: 0.92 };
 
 export function drawTemplate(ctx, page) {
   const { width: W, height: H } = page;
