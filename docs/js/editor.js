@@ -337,13 +337,35 @@ function fitWidth() {
   applyView();
 }
 
-function clampView() {
+function clampView(r = stageRect()) {
   // Free positioning: only stop the page from being lost entirely off-screen.
-  const r = stageRect(), v = S.view, W = S.page.width * v.s, H = S.page.height * v.s, keep = 80;
+  const v = S.view, W = S.page.width * v.s, H = S.page.height * v.s, keep = 80;
   v.tx = Math.min(r.width - keep, Math.max(keep - W, v.tx));
   v.ty = Math.min(r.height - keep, Math.max(keep - H, v.ty));
 }
 
+// During a zoom or pan the page's position is written once per screen frame and nothing else is touched, so it
+// stays right under the fingers. The rest (menus, percentage, handle sizes) follows in the same frame, cheaply.
+let viewQueued = false;
+function moveView() {
+  if (viewQueued) return;
+  viewQueued = true;
+  requestAnimationFrame(() => {
+    viewQueued = false;
+    if (!S || !S.page) return;
+    const v = S.view;
+    R.sheet.style.transform = `translate(${v.tx}px, ${v.ty}px) scale(${v.s})`;
+    if (S.sel) positionSelMenu();
+    if (S.fillPts) { positionFillMenu(); scheduleLive(); }
+    paintZoom();
+  });
+}
+// Redrawing the page at a new sharpness takes a moment, so wait until the fingers have really stopped.
+// Otherwise it lands between two pinches and holds up the second one.
+function layoutSoon(ms = 350) {
+  clearTimeout(S.layT);
+  S.layT = setTimeout(() => { if (!S || !S.page) return; if (S.mode || S.zoomFrom || S.pointers.size) layoutSoon(ms); else layoutCanvases(); }, ms);
+}
 function applyView() {
   const v = S.view;
   R.sheet.style.transform = `translate(${v.tx}px, ${v.ty}px) scale(${v.s})`;
@@ -365,7 +387,7 @@ function paintZoom() {
   if (!S.zoomFrom) R.zoom.value = pos;            // don't fight the finger while it's dragging
   R.zoom.style.setProperty('--fill', (pos / 10).toFixed(1) + '%');
   R.zoom.setAttribute('aria-valuetext', pct);
-  R.zoomPct.textContent = pct;
+  if (R.zoomPct.textContent !== pct) R.zoomPct.textContent = pct;
 }
 function bindZoom() {
   R.zoom.addEventListener('input', () => {
@@ -374,11 +396,11 @@ function bindZoom() {
     // the spot in the middle of the screen when the drag began stays in the middle
     if (!S.zoomFrom) S.zoomFrom = [(cx - S.view.tx) / S.view.s, (cy - S.view.ty) / S.view.s];
     let z = posToZoom(+R.zoom.value);
-    if (Math.abs(z - 1) < 0.03) z = 1;            // easy to land on exactly 100%
+    if (Math.abs(z - 1) < 0.015) z = 1;           // easy to land on exactly 100%
     const s = S.fit * z, [px, py] = S.zoomFrom;
     S.view = { s, tx: cx - px * s, ty: cy - py * s };
-    clampView(); applyView();
-    clearTimeout(S.zoomT); S.zoomT = setTimeout(settleZoom, 250);
+    clampView(r); moveView();
+    clearTimeout(S.zoomT); S.zoomT = setTimeout(settleZoom, 600);
   });
   R.zoom.addEventListener('change', settleZoom);
   R.zoomPct.onclick = () => { fitWidth(); layoutCanvases(); rememberView(); };
@@ -386,7 +408,7 @@ function bindZoom() {
 function settleZoom() {      // redraw the page sharply at the new size, and remember the zoom
   if (!S) return;
   clearTimeout(S.zoomT); S.zoomFrom = null;
-  paintZoom(); layoutCanvases(); rememberView();
+  applyView(); layoutSoon(150); rememberView();
 }
 
 function targetRes() {
@@ -398,6 +420,7 @@ function targetRes() {
 function layoutCanvases(force = false) {
   const r = targetRes();
   if (!force && Math.abs(r - S.r) / S.r < 0.2) return;
+  if (!force && S.r > r && S.r <= r * 2.05) return;   // zoomed out: the page is already sharper than needed
   S.r = r;
   const W = S.page.width, H = S.page.height;
   R.sheet.style.width = W + 'px';
@@ -717,7 +740,7 @@ function onMove(e) {
   if (!p) {
     const late = S.late.get(e.pointerId);
     if (late) {
-      if (penActive(200) || Math.hypot(e.clientX - late.x0, e.clientY - late.y0) < 12) return;
+      if (penActive(120) || Math.hypot(e.clientX - late.x0, e.clientY - late.y0) < 6) return;
       S.late.delete(e.pointerId);
       if (S.mode || touchList().length > 1) return;
       S.pointers.set(e.pointerId, { type: 'touch', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now() });
@@ -734,7 +757,7 @@ function onMove(e) {
   if (S.mode === 'pan' && e.pointerId === S.pan.id) {
     S.view.tx = S.pan.tx0 + (e.clientX - S.pan.x0);
     S.view.ty = S.pan.ty0 + (e.clientY - S.pan.y0);
-    clampView(); applyView(); return;
+    clampView(S.rect || undefined); moveView(); return;
   }
   if (e.pointerType === 'pen') S.lastPen = performance.now();
   if (e.pointerId !== S.drawPointer) return;
@@ -944,7 +967,7 @@ function eraseAt(x, y) {
 function startPinch() {
   const [a, b] = touchList();
   if (!b) return;
-  S.pan = null;
+  S.pan = null; clearTimeout(S.layT);
   S.mode = 'pinch';
   S.pinch = {
     d0: Math.hypot(a.x - b.x, a.y - b.y), m0: [(a.x + b.x) / 2, (a.y + b.y) / 2],
@@ -954,6 +977,13 @@ function startPinch() {
 function updatePinch() {
   const [a, b] = touchList();
   if (!b) return;
+  // Two fingers close together can be merged by the iPad, which makes one leap. Carry on from there instead of jumping.
+  const last = S.pinch.last;
+  if (last && Math.max(Math.hypot(a.x - last[0], a.y - last[1]), Math.hypot(b.x - last[2], b.y - last[3])) > 110) {
+    const { moved, zoomed, t0 } = S.pinch;
+    startPinch(); Object.assign(S.pinch, { moved, zoomed, t0 });
+  }
+  S.pinch.last = [a.x, a.y, b.x, b.y];
   const P = S.pinch, r = S.rect;
   const d = Math.hypot(a.x - b.x, a.y - b.y), m = [(a.x + b.x) / 2, (a.y + b.y) / 2];
   if (Math.abs(d - P.d0) > 14) P.zoomed = P.moved = true;   // a small quick pinch is a zoom, not an undo tap
@@ -961,7 +991,8 @@ function updatePinch() {
   const s = Math.max(S.fit * 0.25, Math.min(S.fit * 8, P.s0 * d / P.d0));
   const px = (P.m0[0] - r.left - P.tx0) / P.s0, py = (P.m0[1] - r.top - P.ty0) / P.s0;
   S.view = { s, tx: m[0] - r.left - px * s, ty: m[1] - r.top - py * s };
-  applyView();
+  clampView(r);     // as you go, so nothing shifts when you let go
+  moveView();
 }
 function endPinch() {
   const P = S.pinch;
@@ -975,8 +1006,7 @@ function endPinch() {
   // Keep whatever zoom the user pinched to — no snapping back to a preset.
   clampView();
   applyView();
-  layoutCanvases();
-  positionSelMenu();
+  layoutSoon();
   rememberView();
 }
 // ---- Three-finger swipe: left = next page, right = previous page. Three-finger tap = redo. ----
@@ -1831,8 +1861,8 @@ function bindUI() {
       const s = Math.max(S.fit * 0.25, Math.min(S.fit * 8, S.view.s * Math.exp(-e.deltaY * 0.01)));
       S.view = { s, tx: e.clientX - r.left - px * s, ty: e.clientY - r.top - py * s };
     } else { S.view.tx -= e.deltaX; S.view.ty -= e.deltaY; }
-    clampView(); applyView();
-    clearTimeout(S.wheelT); S.wheelT = setTimeout(() => { layoutCanvases(); rememberView(); }, 200);
+    clampView(r); moveView();
+    clearTimeout(S.wheelT); S.wheelT = setTimeout(() => { if (!S) return; applyView(); layoutSoon(0); rememberView(); }, 200);
   }, { passive: false });
 
   // Refit when the iPad rotates or the pages panel opens/closes.
