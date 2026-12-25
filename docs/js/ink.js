@@ -306,7 +306,7 @@ export function drawContent(ctx, page, opts = {}) {
   for (const im of page.images || []) {
     if (opts.skip && opts.skip.has(im.id)) continue;
     const img = loadImage(im.src, opts.onImageLoad);
-    if (img.complete && img.naturalWidth) drawRotatedImage(ctx, img, im.x, im.y, im.w, im.h, im.rot || 0);
+    if (img.complete && img.naturalWidth) drawRotatedImage(ctx, img, im.x, im.y, im.w, im.h, im.rot || 0, im);
   }
   // Fills first, so ink always stays visible on top of them
   for (const fills of [true, false]) for (const s of page.strokes) {
@@ -354,10 +354,12 @@ export function drawTexts(ctx, page) {
 }
 
 // Draw a picture turned by 0/90/180/270° so it fills the box (x, y, w, h).
-export function drawRotatedImage(ctx, img, x, y, w, h, rot) {
-  if (!rot) { ctx.drawImage(img, x, y, w, h); return; }
+// flip: { mx, my } mirrors the picture left-right / top-bottom as it appears on the page
+export function drawRotatedImage(ctx, img, x, y, w, h, rot, flip = {}) {
+  if (!rot && !flip.mx && !flip.my) { ctx.drawImage(img, x, y, w, h); return; }
   ctx.save();
   ctx.translate(x + w / 2, y + h / 2);
+  ctx.scale(flip.mx ? -1 : 1, flip.my ? -1 : 1);
   ctx.rotate(rot * Math.PI / 180);
   const side = rot % 180 !== 0;
   const dw = side ? h : w, dh = side ? w : h;
@@ -396,6 +398,7 @@ export function rotatePageCW(page) {
     const nx = H - (im.y + im.h), ny = im.x;
     [im.x, im.y, im.w, im.h] = [nx, ny, im.h, im.w];
     im.rot = ((im.rot || 0) + 90) % 360;
+    if (im.mx || im.my) [im.mx, im.my] = [!!im.my, !!im.mx];
   }
   [page.width, page.height] = [page.height, page.width];
   page.bgRot = ((page.bgRot || 0) + 90) % 360;

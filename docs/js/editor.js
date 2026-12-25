@@ -545,7 +545,7 @@ function drawLive() {
   } else if ((S.mode === 'move' || S.mode === 'scale') && S.sel) {
     applySelTransform(ctx);
     const page = S.page;
-    for (const im of page.images) if (S.sel.images.has(im.id)) { const img = loadImage(im.src); if (img.complete) drawRotatedImage(ctx, img, im.x, im.y, im.w, im.h, im.rot || 0); }
+    for (const im of page.images) if (S.sel.images.has(im.id)) { const img = loadImage(im.src); if (img.complete) drawRotatedImage(ctx, img, im.x, im.y, im.w, im.h, im.rot || 0, im); }
     for (const fills of [true, false]) for (const s of page.strokes) if (S.sel.strokes.has(s.id) && (s.tool === 'fill') === fills) drawStroke(ctx, s);
   } else if (!S.mode && S.hover) {
     drawHover(ctx, S.hover);
@@ -1275,6 +1275,8 @@ function buildSelMenu() {
   btn('Delete', deleteSelection, 'danger');
   btn('Duplicate', () => duplicateSelection(30));
   btn('Copy', copySelection);
+  btn('Mirror ↔', () => mirrorSelection(true));
+  btn('Mirror ↕', () => mirrorSelection(false));
   for (const c of PEN_COLORS.slice(0, 5)) R.selMenu.append(el('button', { class: 'swatch small', style: `--c:${c}`, onclick: () => recolorSelection(c), 'aria-label': 'Color' }));
 }
 
@@ -1353,6 +1355,31 @@ function insertItems(items) {
 function duplicateSelection(off) { if (S.sel) insertItems(cloneItems(selectedItems(), off)); }
 function copySelection() { if (!S.sel) return; clipboard = cloneItems(selectedItems(), 0); toast('Copied'); }
 function paste() { if (clipboard) insertItems(cloneItems(clipboard, 20)); }
+// Flip what's selected in place: left-right (across = true) or top-bottom. Text boxes move to their mirrored
+// spot but stay readable.
+function mirrorSelection(across) {
+  if (!S.sel) return;
+  pushUndo();
+  const [a, b, c, d] = selBBox(), sum = across ? a + c : b + d, { strokes, texts, images } = selectedItems();
+  const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
+  for (const s of strokes) {
+    s.points = s.points.map(([x, y, ...rest]) => {
+      if (rest.length >= 3) rest[2] = r2(across ? Math.PI - rest[2] : -rest[2]);   // the Pencil's lean flips too
+      return across ? [r1(sum - x), y, ...rest] : [x, r1(sum - y), ...rest];
+    });
+    s.bbox = computeBBox(s.points);
+    invalidateStroke(s);
+  }
+  for (const im of images) {
+    if (across) { im.x = sum - im.x - im.w; im.mx = !im.mx; } else { im.y = sum - im.y - im.h; im.my = !im.my; }
+  }
+  for (const t of texts) {
+    const q = textBounds(t, textHeight(t));
+    if (across) t.x += sum - q[0] - q[2]; else t.y += sum - q[1] - q[3];
+  }
+  renderInk(); renderTexts(); changed();
+  showSelection();
+}
 function recolorSelection(color) {
   pushUndo();
   for (const s of S.page.strokes) if (S.sel.strokes.has(s.id) && s.tool !== 'highlighter') { s.color = color; invalidateStroke(s); }
