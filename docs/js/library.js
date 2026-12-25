@@ -718,7 +718,8 @@ async function restoreBackupFile(f) {
   const { count, settings: saved } = await importBackup(f);
   if (saved && typeof saved === 'object') {
     const theme = settings.theme;
-    Object.assign(settings, saved, { theme });
+    // keep defaults for tools the backup doesn't know about (it may be older than, say, Fill)
+    Object.assign(settings, saved, { theme, tools: { ...settings.tools, ...(saved.tools || {}) } });
     saveSettings();
     applyFont(settings.font || 'system');
   }

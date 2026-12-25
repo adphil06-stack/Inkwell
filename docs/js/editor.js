@@ -364,7 +364,33 @@ function moveView() {
 // Otherwise it lands between two pinches and holds up the second one.
 function layoutSoon(ms = 350) {
   clearTimeout(S.layT);
-  S.layT = setTimeout(() => { if (!S || !S.page) return; if (S.mode || S.zoomFrom || S.pointers.size) layoutSoon(ms); else layoutCanvases(); }, ms);
+  S.layT = setTimeout(() => { if (!S || !S.page) return; requestAnimationFrame(() => {
+    if (!S || !S.page) return;
+    if (S.mode || S.zoomFrom || S.pointers.size) layoutSoon(ms); else layoutCanvases();
+  }); }, ms);
+}
+// Safari can leave a canvas blank after it's been resized and redrawn, until something else on screen changes.
+// So for the next few frames, touch both canvases and the page's layer to make it show the new drawing.
+function showDrawing(frames = 3) {
+  requestAnimationFrame(() => {
+    if (!S || !S.page) return;
+    for (const [ctx, c] of [[R.bgCtx, R.bg], [R.inkCtx, R.ink]]) {
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (c === R.bg) ctx.drawImage(c, 0, 0, 1, 1, 0, 0, 1, 1); else ctx.clearRect(0, 0, 1, 1);
+      ctx.restore();
+    }
+    const v = S.view;
+    R.sheet.style.transform = `translate(${v.tx}px, ${v.ty}px) scale(${v.s})` + (frames > 1 ? ` translateZ(${frames % 2 ? 0.01 : 0.02}px)` : '');
+    if (frames > 1) showDrawing(frames - 1);
+  });
+}
+// iPadOS may throw a canvas's contents away to save memory, mostly while the app is in the background.
+function redrawPage() {
+  if (!S || !S.page || R.view.hidden) return;
+  renderBg();
+  renderInk(S.mode === 'move' || S.mode === 'scale' ? selIds() : null);
+  scheduleLive();
+  showDrawing();
 }
 function applyView() {
   const v = S.view;
@@ -432,6 +458,7 @@ function layoutCanvases(force = false) {
   S.liveRect = null;
   renderBg();
   renderInk();
+  showDrawing();
 }
 
 function renderBg() {
@@ -716,7 +743,7 @@ function beginTool(e) {
     case 'eraser':
       S.mode = 'erase'; S.erased = false; eraseAt(x, y); break;
     case 'fill':
-      clearFill(); S.mode = 'fill'; S.lasso = [[x, y]]; break;
+      S.mode = 'fill'; S.lasso = [[x, y]]; break;      // a waiting outline stays until a new one is really drawn
     case 'lasso':
       if (S.sel) {
         const [x0, y0, x1, y1] = S.sel.bbox;
@@ -1125,6 +1152,7 @@ function endPan(e) {
   const dx = e.clientX - S.pan.x0, dy = e.clientY - S.pan.y0;
   S.mode = null;
   rememberView();
+  if (S.fillPts && Math.hypot(dx, dy) < 8 && performance.now() - S.pan.t0 < 500) { S.rect = stageRect(); fillTap(...toPage(e)); return; }
   // Swipe left/right at normal zoom flips pages
   if (!penActive(900) && S.view.s <= S.fit * 1.05 && Math.abs(dx) > 110 && Math.abs(dx) > Math.abs(dy) * 2 && performance.now() - S.pan.t0 < 600) {
     gotoPage(S.idx + (dx < 0 ? 1 : -1));
@@ -1136,11 +1164,16 @@ function endPan(e) {
 // backup and export all work on it. Fills are always drawn behind the ink.
 function finishFillOutline() {
   const pts = S.lasso, [a, b, c, d] = computeBBox(pts);
-  if (pts.length < 4 || Math.max(c - a, d - b) < 12 / S.view.s) return;   // just a tap: nothing to fill
+  if (pts.length < 4 || Math.max(c - a, d - b) < 12 / S.view.s) { fillTap(...pts[0]); return; }   // just a tap
   S.fillPts = pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
   R.fillMenu.hidden = false;
   positionFillMenu();
   scheduleLive();
+}
+// Tapping inside a waiting outline fills it too; tapping elsewhere leaves it waiting.
+function fillTap(x, y) {
+  if (S.fillPts && pointInPolygon(x, y, S.fillPts)) applyFill();
+  else scheduleLive();
 }
 function applyFill() {
   if (!S || !S.fillPts) return;
@@ -1838,6 +1871,21 @@ function bindUI() {
   st.addEventListener('touchstart', e => { if (!e.target.closest('.textbox, #selMenu, #fillMenu, .edge-arrow')) e.preventDefault(); }, { passive: false });
   st.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
   st.addEventListener('contextmenu', e => e.preventDefault());
+  // Buttons that float over the page (Fill, and the lasso menu) react to the press itself. Safari doesn't send a
+  // click while a palm is resting on the screen.
+  for (const menu of [R.fillMenu, R.selMenu]) {
+    let down = null, fired = -1e9;
+    menu.addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b) down = { b, id: e.pointerId, x: e.clientX, y: e.clientY }; });
+    menu.addEventListener('pointerup', e => {
+      const d = down;
+      if (!d || d.id !== e.pointerId) return;
+      down = null;
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 24) return;
+      fired = performance.now(); d.b.click();
+    });
+    menu.addEventListener('pointercancel', () => { down = null; });
+    menu.addEventListener('click', e => { if (e.isTrusted && performance.now() - fired < 600) { e.stopPropagation(); e.preventDefault(); } }, true);
+  }
   // Safari sometimes never reports a finger lifting. A leftover "finger" would make the next pinch look like a
   // three-finger swipe, so once the screen is clear, forget any that remain.
   const readForce = e => { for (const t of e.changedTouches) if (t.touchType === 'stylus' && t.force > 0) penForce = t.force; };
@@ -1850,7 +1898,9 @@ function bindUI() {
   };
   document.addEventListener('touchend', screenClear);
   document.addEventListener('touchcancel', screenClear);
-  document.addEventListener('visibilitychange', () => { if (document.hidden && S) forgetTouches(); });
+  document.addEventListener('visibilitychange', () => { if (!S) return; if (document.hidden) forgetTouches(); else redrawPage(); });
+  window.addEventListener('pageshow', redrawPage);
+  for (const c of [R.bg, R.ink, R.live]) c.addEventListener('contextrestored', redrawPage);
   document.addEventListener('gesturestart', e => { if (S) e.preventDefault(); });   // never zoom the web page itself
   st.addEventListener('wheel', e => {
     if (!S) return;

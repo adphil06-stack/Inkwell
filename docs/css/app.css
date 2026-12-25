@@ -331,7 +331,9 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 @keyframes barIn { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
 .pages-panel:not([hidden]) { animation: panelIn .22s var(--ease-out); }
 .audio-bar:not([hidden]) { animation: barIn .22s var(--ease-out); }
-.sel-menu:not([hidden]) { animation: barIn .18s var(--ease-out); }
+/* fade only: these menus are placed with transform, so animating it would show them in the wrong spot */
+.sel-menu:not([hidden]) { animation: menuFade .15s ease-out; }
+@keyframes menuFade { from { opacity: 0; } }
 .install-hint { animation: barIn .3s var(--ease-out); }
 
 /* Lasso selection gently breathes so it's easy to spot */
