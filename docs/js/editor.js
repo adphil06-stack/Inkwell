@@ -1663,6 +1663,7 @@ function sizeSlider(tool, conf) {
 
 function setOpt(key, value) {
   settings.tools[S.tool][key] = value;
+  if (S.tool === 'pen' && key === 'color') settings.tools.fill.color = value;   // Fill follows the pen (picking a fill color leaves the pen alone)
   saveSettings();
   buildOptions();
   applyTextStyle();
