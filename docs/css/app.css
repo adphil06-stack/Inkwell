@@ -146,7 +146,7 @@ svg { width: 22px; height: 22px; display: block; }
 .tb-grip { left: calc(-13px * var(--inv, 1)); top: calc(-13px * var(--inv, 1)); cursor: move; }
 .tb-width { right: calc(-13px * var(--inv, 1)); top: 50%; margin-top: calc(-13px * var(--inv, 1)); cursor: ew-resize; border-radius: 6px; }
 .sel-layer { position: absolute; inset: 0; pointer-events: none; }
-.selbox { position: absolute; border: calc(2px * var(--inv, 1)) dashed var(--accent); border-radius: calc(6px * var(--inv, 1)); background: rgba(43,111,214,.05); }
+.selbox { position: absolute; border: calc(2px * var(--inv, 1)) dashed var(--accent); border-radius: calc(6px * var(--inv, 1)); background: none; }
 .sel-handle { position: absolute; right: calc(-14px * var(--inv, 1)); bottom: calc(-14px * var(--inv, 1)); width: calc(28px * var(--inv, 1)); height: calc(28px * var(--inv, 1)); border-radius: 50%; background: var(--panel); border: calc(3px * var(--inv, 1)) solid var(--accent); }
 .sel-menu { position: absolute; left: 0; top: 0; display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); z-index: 5; }
 .ed-bottom { display: flex; align-items: center; gap: 4px; padding: 4px 10px calc(4px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
@@ -336,9 +336,6 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 @keyframes menuFade { from { opacity: 0; } }
 .install-hint { animation: barIn .3s var(--ease-out); }
 
-/* Lasso selection gently breathes so it's easy to spot */
-@keyframes selPulse { 50% { background: color-mix(in srgb, var(--accent) 11%, transparent); } }
-.selbox { animation: selPulse 1.8s ease-in-out infinite; }
 
 /* Drawing cursor for trackpad/mouse users */
 @media (pointer: fine) {
@@ -486,9 +483,11 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 .toast { transform: translate(-50%, 16px) scale(.9); transition: transform .35s cubic-bezier(.3,1.5,.5,1), opacity .2s ease; }
 .toast.show { transform: translate(-50%, 0) scale(1); }
 
-/* Lasso selection pops into place, then breathes */
+/* Lasso selection pops into place */
 @keyframes selIn { from { transform: scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
-.selbox { animation: selIn .22s cubic-bezier(.3,1.4,.5,1), selPulse 1.8s ease-in-out .22s infinite; }
+.selbox { animation: selIn .22s cubic-bezier(.3,1.4,.5,1); }
+/* The tint is its own layer with a fixed opacity: animating a blended color here could turn solid in Safari and hide the drawing */
+.selbox::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); opacity: .07; pointer-events: none; }
 
 /* Theme picker: chosen card gets a gentle bounce */
 @keyframes cardBounce { 40% { transform: scale(1.05); } 100% { transform: none; } }
