@@ -555,3 +555,18 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 
 /* A pinch that touches a toolbar must not zoom the web page itself */
 .ed-top, .ed-opts, .ed-bottom { touch-action: pan-x; }
+
+/* Any-color picker: one pane with a selector to drag */
+.picker-tabs { margin: 4px 6px 8px; }
+.any-color { padding: 0 6px 6px; }
+.any-color[hidden] { display: none; }
+.any-pane { position: relative; height: 230px; border-radius: 14px; touch-action: none; cursor: crosshair; --sat: 100%;
+  background: linear-gradient(to bottom, #fff, rgba(255,255,255,0) 50%, rgba(0,0,0,0) 50%, #000),
+    linear-gradient(to right, hsl(0 var(--sat) 50%), hsl(60 var(--sat) 50%), hsl(120 var(--sat) 50%), hsl(180 var(--sat) 50%), hsl(240 var(--sat) 50%), hsl(300 var(--sat) 50%), hsl(360 var(--sat) 50%)); }
+.any-pane::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; }
+.any-knob { position: absolute; z-index: 1; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 2px 8px rgba(0,0,0,.35); pointer-events: none; transition: transform .15s var(--ease-out); }
+.any-pane.dragging .any-knob { transform: scale(1.5); }
+.any-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.any-dot { flex: none; width: 34px; height: 34px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); }
+.any-range { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 12px; margin: 10px 0; border-radius: 6px; background: linear-gradient(to right, #8c8c8c, var(--vivid, red)); touch-action: none; }
+.any-range::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; border-radius: 50%; background: #fff; border: none; box-shadow: 0 0 0 1px rgba(0,0,0,.2), 0 2px 6px rgba(0,0,0,.3); }

@@ -14,6 +14,7 @@ A GoodNotes / Notability-style note-taking app built for iPad and Apple Pencil. 
 |---|---|
 | **Apple Pencil** | **Pressure**: press harder for thicker/darker lines (Pencil 1/2/Pro; speed-based on the USB-C Pencil). **Tilt shading**: lean the Pencil over to shade wide and light with the Pencil pen; the Brush widens when tilted. **Palm rejection**: after you use the Pencil, a resting hand can't draw, scroll, zoom, turn pages or trigger undo, and a palm that landed first is undone the moment the Pencil touches. **Hover dot**: a translucent preview of where the tip will land (Pencil hover needs an M2+ iPad; also works with a trackpad), toggle in Settings. Double-tap/squeeze need a native App Store build. |
 | **Mirror** | Lasso something, then *Mirror ↔* or *Mirror ↕* flips it in place. |
+| **Any color** | Rainbow button → *Any color*: drag the selector around one pane to reach every color. |
 | **Fill** | Draw around any area, pick a color, then tap *Fill*. The fill color follows the pen color until you pick a different one. Fills sit behind your ink; tap one with the eraser to remove it, or lasso it to move, resize or recolor it. |
 | **Zoom slider** | Bottom left of the page, from 25% to 800% (100% = fitted to the screen's width). Tap the number to fit the page again. |
 | **Select several** | *Select* on the library screen: tap notebooks and folders, then move, recolor, duplicate or delete them together. |

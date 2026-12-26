@@ -126,7 +126,58 @@ export function colorPicker(anchor, current, onPick) {
   for (const g of grays) grayRow.append(el('button', { class: 'swatch' + (g === current ? ' on' : ''), style: `--c:${g}`, 'aria-label': g, onclick: () => { onPick(g); m.close(); } }));
   const skinRow = el('div', { class: 'color-grid skin', role: 'group', 'aria-label': 'Skin tones' });
   for (const c of SKIN_TONES) skinRow.append(el('button', { class: 'swatch' + (c === (current || '').toLowerCase() ? ' on' : ''), style: `--c:${c}`, 'aria-label': 'Skin tone ' + c, onclick: () => { onPick(c); m.close(); } }));
-  const m = modal([el('div', { class: 'pop-title' }, 'Color'), grid, grayRow, skinRow], { anchor });
+  const swatches = el('div', {}, [grid, grayRow, skinRow]), any = anyColor(current, onPick);
+  // Two views; the one used last opens next time
+  const seg = el('div', { class: 'seg picker-tabs' });
+  const show = id => {
+    swatches.hidden = id !== 'swatches'; any.hidden = id !== 'any';
+    [...seg.children].forEach(b => b.classList.toggle('on', b.dataset.id === id));
+    try { localStorage.setItem('inkwell.picker', id); } catch {}
+  };
+  for (const [id, label] of [['swatches', 'Swatches'], ['any', 'Any color']]) seg.append(el('button', { 'data-id': id, onclick: () => show(id) }, label));
+  let last = null;
+  try { last = localStorage.getItem('inkwell.picker'); } catch {}
+  show(last === 'any' ? 'any' : 'swatches');
+  const m = modal([seg, swatches, any], { anchor });
+}
+
+// One pane holding every hue, from white at the top to black at the bottom, with a selector to drag around.
+// The slider under it goes from gray to vivid, which makes every color reachable. Stays open while you explore.
+function anyColor(current, onPick) {
+  const n = parseInt((current || '#000000').slice(1), 16), [r, g, b] = [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let l = (max + min) / 2, sat = d ? d / (1 - Math.abs(2 * l - 1)) : 1;     // grays start with a full-color pane
+  let h = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h *= 60;
+  const hex = () => '#' + [0, 8, 4].map(k => {
+    const q = (k + h / 30) % 12;
+    return Math.round((l - sat * Math.min(l, 1 - l) * Math.max(-1, Math.min(q - 3, 9 - q, 1))) * 255).toString(16).padStart(2, '0');
+  }).join('');
+  const knob = el('span', { class: 'any-knob' }), pane = el('div', { class: 'any-pane', role: 'application', 'aria-label': 'Color: drag to choose' }, [knob]);
+  const dot = el('span', { class: 'any-dot' });
+  const range = el('input', { type: 'range', class: 'any-range', min: '0', max: '100', step: '1', 'aria-label': 'Gray to vivid' });
+  range.value = Math.round(sat * 100);
+  const paint = c => {
+    pane.style.setProperty('--sat', Math.round(sat * 1000) / 10 + '%');
+    knob.style.left = h / 360 * 100 + '%'; knob.style.top = (1 - l) * 100 + '%';
+    knob.style.background = dot.style.background = c;
+    range.style.setProperty('--vivid', `hsl(${Math.round(h)} 100% ${Math.round(Math.max(.3, Math.min(.7, l)) * 100)}%)`);
+  };
+  const move = e => {
+    const box = pane.getBoundingClientRect();
+    h = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * 360;
+    l = 1 - Math.max(0, Math.min(1, (e.clientY - box.top) / box.height));
+    paint(hex());
+  };
+  let id = null;
+  pane.addEventListener('pointerdown', e => { if (id !== null) return; e.preventDefault(); id = e.pointerId; try { pane.setPointerCapture(id); } catch {} pane.classList.add('dragging'); move(e); });
+  pane.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
+  const end = e => { if (e.pointerId !== id) return; id = null; pane.classList.remove('dragging'); onPick(hex()); };
+  pane.addEventListener('pointerup', end); pane.addEventListener('pointercancel', end);
+  range.addEventListener('input', () => { sat = range.value / 100; paint(hex()); });
+  range.addEventListener('change', () => onPick(hex()));
+  paint(current || '#000000');
+  return el('div', { class: 'any-color' }, [pane, el('div', { class: 'any-row' }, [dot, range])]);
 }
 function hslHex(h, s, l) {
   s /= 100; l /= 100;
