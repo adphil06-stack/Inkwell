@@ -354,11 +354,19 @@ export function drawTexts(ctx, page) {
 }
 
 // Draw a picture turned by 0/90/180/270° so it fills the box (x, y, w, h).
+// The box an image takes up on the page, including any free rotation (ang, in degrees, about its middle).
+export function imageBounds(im) {
+  if (!im.ang) return [im.x, im.y, im.x + im.w, im.y + im.h];
+  const r = im.ang * Math.PI / 180, c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r));
+  const cx = im.x + im.w / 2, cy = im.y + im.h / 2, w = (im.w * c + im.h * s) / 2, h = (im.w * s + im.h * c) / 2;
+  return [cx - w, cy - h, cx + w, cy + h];
+}
 // flip: { mx, my } mirrors the picture left-right / top-bottom as it appears on the page
 export function drawRotatedImage(ctx, img, x, y, w, h, rot, flip = {}) {
-  if (!rot && !flip.mx && !flip.my) { ctx.drawImage(img, x, y, w, h); return; }
+  if (!rot && !flip.mx && !flip.my && !flip.ang) { ctx.drawImage(img, x, y, w, h); return; }
   ctx.save();
   ctx.translate(x + w / 2, y + h / 2);
+  if (flip.ang) ctx.rotate(flip.ang * Math.PI / 180);
   ctx.scale(flip.mx ? -1 : 1, flip.my ? -1 : 1);
   ctx.rotate(rot * Math.PI / 180);
   const side = rot % 180 !== 0;
@@ -373,6 +381,11 @@ export function textBounds(t, h) {
   if (r === 90) return [t.x - h, t.y, t.x, t.y + t.w];
   if (r === 180) return [t.x - t.w, t.y - h, t.x, t.y];
   if (r === 270) return [t.x, t.y - t.w, t.x + h, t.y];
+  if (r) {   // any other angle: the box around its four corners
+    const a = r * Math.PI / 180, c = Math.cos(a), n = Math.sin(a);
+    const xs = [0, t.w * c, -h * n, t.w * c - h * n], ys = [0, t.w * n, h * c, t.w * n + h * c];
+    return [t.x + Math.min(...xs), t.y + Math.min(...ys), t.x + Math.max(...xs), t.y + Math.max(...ys)];
+  }
   return [t.x, t.y, t.x + t.w, t.y + h];
 }
 

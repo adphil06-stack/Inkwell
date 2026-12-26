@@ -1,7 +1,7 @@
 // Notebook editor: Apple Pencil input, gestures, tools, selection, pages and audio replay.
 import { db, uid, newPage } from './db.js';
 import {
-  drawTemplate, drawContent, drawStroke, invalidateStroke, strokeHit, strokeInLasso, strokeReach, fillPath, eraseFromStroke, distToSeg,
+  drawTemplate, drawContent, drawStroke, invalidateStroke, strokeHit, strokeInLasso, strokeReach, fillPath, imageBounds, eraseFromStroke, distToSeg,
   pointInPolygon, computeBBox, recognizeShape, loadImage, TEMPLATES, PAPER_COLORS, drawRotatedImage, textBounds, rotatePageCW, clearInkCaches,
 } from './ink.js';
 import { renderPageCanvas, bgURL, exportPDF, shareOrDownload, releasePage } from './export.js';
@@ -520,7 +520,12 @@ function drawLive() {
   clearLive();
   const L = S.liveRect;
   ctx.setTransform(S.r, 0, 0, S.r, -L.x0 * S.r, -L.y0 * S.r);   // same scale as the ink layer, shifted to the visible area
-  if (S.mode === 'draw' && S.cur) {
+  if (S.rot && S.rot.live && S.sel) {
+    const { cx, cy, deg } = S.rot, page = S.page;
+    ctx.translate(cx, cy); ctx.rotate(deg * Math.PI / 180); ctx.translate(-cx, -cy);
+    for (const im of page.images) if (S.sel.images.has(im.id)) { const img = loadImage(im.src); if (img.complete) drawRotatedImage(ctx, img, im.x, im.y, im.w, im.h, im.rot || 0, im); }
+    for (const fills of [true, false]) for (const s of page.strokes) if (S.sel.strokes.has(s.id) && (s.tool === 'fill') === fills) drawStroke(ctx, s);
+  } else if (S.mode === 'draw' && S.cur) {
     invalidateStroke(S.cur);
     drawStroke(ctx, S.cur);
   } else if (S.mode === 'erase' && S.eraserPos) {
@@ -644,7 +649,7 @@ function onDown(e) {
     }
     if (touches.length > 3 || S.mode === 'swipe3') return;
     if (S.mode || onArrow || (big && settings.penSeen)) return;   // pencil is busy, an arrow tap, or a resting hand: wait for a second finger
-    if (!fingerDraws()) { startPan(e); return; }
+    if (!fingerDraws() && !onSelHandle(...toPage(e))) { startPan(e); return; }
   }
   if (e.pointerType === 'mouse' && e.button !== 0) { startPan(e); return; }
   if (e.pointerType === 'pen' && S.drawType === 'touch' && S.drawPointer != null) cancelAction(); // palm started a stroke first
@@ -746,6 +751,7 @@ function beginTool(e) {
       S.mode = 'fill'; S.lasso = [[x, y]]; break;      // a waiting outline stays until a new one is really drawn
     case 'lasso':
       if (S.sel) {
+        if (onRotateHandle(x, y)) { beginRotate(x, y); break; }
         const [x0, y0, x1, y1] = S.sel.bbox;
         const hr = 34 / S.view.s;
         if (Math.hypot(x - x1, y - y1) < hr) { beginSelTransform('scale', x, y); break; }
@@ -809,6 +815,7 @@ function onMove(e) {
       }
       case 'erase': eraseAt(x, y); break;
       case 'fill': case 'lasso': { const l = S.lasso[S.lasso.length - 1]; if (Math.hypot(x - l[0], y - l[1]) > 3) S.lasso.push([x, y]); break; }
+      case 'rotate': dragRotate(x, y); break;
       case 'move': S.xf = { dx: x - S.xfStart[0], dy: y - S.xfStart[1], k: 1 }; moveTextDOM(); break;
       case 'scale': {
         const [x0, y0, x1, y1] = S.sel.bbox;
@@ -844,6 +851,7 @@ function onUp(e) {
     case 'lasso': finishLasso(); break;
     case 'fill': finishFillOutline(); break;
     case 'move': case 'scale': finishSelTransform(); break;
+    case 'rotate': finishRotate(); break;
   }
   S.mode = null; S.drawPointer = null; S.drawType = null; S.cur = null; S.lasso = null; S.eraserPos = null;
   clearLive();
@@ -852,7 +860,7 @@ function onUp(e) {
 
 function cancelAction() {
   clearTimeout(S.holdTimer);
-  if (S.mode === 'move' || S.mode === 'scale') { S.xf = null; renderInk(); renderTexts(); showSelection(); }
+  if (S.mode === 'move' || S.mode === 'scale' || S.mode === 'rotate') { S.xf = S.rot = null; renderInk(); renderTexts(); showSelection(); }
   S.mode = null; S.drawPointer = null; S.drawType = null; S.cur = null; S.lasso = null;
   clearLive();
 }
@@ -1237,16 +1245,17 @@ function selBBox() {
   const add = (x0, y0, x1, y1) => { a = Math.min(a, x0); b = Math.min(b, y0); c = Math.max(c, x1); d = Math.max(d, y1); };
   for (const s of page.strokes) if (sel.strokes.has(s.id)) { const bb = s.bbox || computeBBox(s.points), h = (s.reach || s.size) / 2; add(bb[0] - h, bb[1] - h, bb[2] + h, bb[3] + h); }
   for (const t of page.texts) if (sel.texts.has(t.id)) add(...textBounds(t, textHeight(t)));
-  for (const im of page.images) if (sel.images.has(im.id)) add(im.x, im.y, im.x + im.w, im.y + im.h);
+  for (const im of page.images) if (sel.images.has(im.id)) add(...imageBounds(im));
   return [a - 8, b - 8, c + 8, d + 8];
 }
 
 function showSelection() {
   if (!S.sel) return;
+  S.rot = null;
   S.sel.bbox = selBBox();
   const [x0, y0, x1, y1] = S.sel.bbox;
   R.selLayer.innerHTML = '';
-  R.selLayer.append(el('div', { class: 'selbox', style: `left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px` }, el('div', { class: 'sel-handle' })));
+  R.selLayer.append(el('div', { class: 'selbox', style: `left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px` }, [el('div', { class: 'rot-handle', html: icons.turn }), el('div', { class: 'sel-handle' })]));
   buildSelMenu();
   R.selMenu.hidden = false;
   positionSelMenu();
@@ -1255,7 +1264,7 @@ function showSelection() {
 function clearSelection() {
   if (!S) return;
   clearFill();
-  S.sel = null;
+  S.sel = null; S.rot = null;
   R.selLayer.innerHTML = '';
   R.selMenu.hidden = true;
 }
@@ -1264,7 +1273,7 @@ function positionSelMenu() {
   if (!S || !S.sel || R.selMenu.hidden) return;
   const [x0, y0, , y1] = S.sel.bbox, v = S.view, r = S.rect || stageRect();
   let top = v.ty + y0 * v.s - 56;
-  if (top < 8) top = v.ty + y1 * v.s + 12;
+  if (top < 8) top = v.ty + y1 * v.s + ROT_GAP + 36;      // below the rotate handle
   const left = Math.max(8, Math.min(r.width - R.selMenu.offsetWidth - 8, v.tx + x0 * v.s));
   R.selMenu.style.transform = `translate(${left}px, ${Math.min(top, r.height - 60)}px)`;
 }
@@ -1275,8 +1284,8 @@ function buildSelMenu() {
   btn('Delete', deleteSelection, 'danger');
   btn('Duplicate', () => duplicateSelection(30));
   btn('Copy', copySelection);
-  btn('Mirror ↔', () => mirrorSelection(true));
-  btn('Mirror ↕', () => mirrorSelection(false));
+  for (const [icon, label, across] of [['flipH', 'Flip left to right', true], ['flipV', 'Flip top to bottom', false]])
+    R.selMenu.append(el('button', { class: 'chip sel-icon', 'aria-label': label, title: label, html: icons[icon], onclick: () => mirrorSelection(across) }));
   for (const c of PEN_COLORS.slice(0, 5)) R.selMenu.append(el('button', { class: 'swatch small', style: `--c:${c}`, onclick: () => recolorSelection(c), 'aria-label': 'Color' }));
 }
 
@@ -1355,6 +1364,84 @@ function insertItems(items) {
 function duplicateSelection(off) { if (S.sel) insertItems(cloneItems(selectedItems(), off)); }
 function copySelection() { if (!S.sel) return; clipboard = cloneItems(selectedItems(), 0); toast('Copied'); }
 function paste() { if (clipboard) insertItems(cloneItems(clipboard, 20)); }
+// ---------- Rotate the selection ----------
+// Drag the round handle that hangs below the selection box. The angle shows next to it as you turn.
+const ROT_GAP = 46;                            // handle's distance below the box, in screen pixels
+function onRotateHandle(x, y) {
+  const [x0, , x1, y1] = S.sel.bbox, v = S.view.s;
+  return Math.hypot(x - (x0 + x1) / 2, y - (y1 + ROT_GAP / v)) < 28 / v;
+}
+// Fingers can always grab the resize and rotate handles, even when only the Pencil draws.
+function onSelHandle(x, y) {
+  if (S.tool !== 'lasso' || !S.sel) return false;
+  const [, , x1, y1] = S.sel.bbox;
+  return onRotateHandle(x, y) || Math.hypot(x - x1, y - y1) < 34 / S.view.s;
+}
+function beginRotate(x, y) {
+  const [a, b, c, d] = S.sel.bbox, items = selectedItems(), cx = (a + c) / 2, cy = (b + d) / 2;
+  S.mode = 'rotate';
+  S.rot = {
+    cx, cy, half: (d - b) / 2, deg: 0, from: Math.atan2(y - cy, x - cx), live: false,
+    badge: el('div', { class: 'rot-badge' }),
+    strokes: items.strokes.map(s => [s, s.points]),
+    images: items.images.map(i => [i, { x: i.x, y: i.y, ang: i.ang || 0 }]),
+    texts: items.texts.map(t => [t, { x: t.x, y: t.y, rot: t.rot || 0 }]),
+  };
+  R.selLayer.append(S.rot.badge);
+  R.selMenu.hidden = true;
+  previewRotate(0);
+}
+function dragRotate(x, y) {
+  const Q = S.rot;
+  let deg = (Math.atan2(y - Q.cy, x - Q.cx) - Q.from) * 180 / Math.PI;
+  deg = ((deg % 360) + 540) % 360 - 180;
+  const near = Math.round(deg / 45) * 45;
+  if (Math.abs(deg - near) < (near % 90 ? 1.5 : 2.5)) deg = near;      // easy to land on straight or halfway
+  previewRotate(Math.round(deg * 10) / 10);
+}
+function turnAbout(x, y, deg) {
+  const { cx, cy } = S.rot, r = deg * Math.PI / 180, c = Math.cos(r), n = Math.sin(r);
+  return [cx + (x - cx) * c - (y - cy) * n, cy + (x - cx) * n + (y - cy) * c];
+}
+function previewRotate(deg) {
+  const Q = S.rot;
+  if (!Q.live) { Q.live = true; renderInk(selIds()); }   // the selection turns on the live layer
+  Q.deg = deg;
+  for (const [t, o] of Q.texts) {
+    const node = R.textLayer.querySelector(`[data-id="${t.id}"]`), [x, y] = turnAbout(o.x, o.y, deg);
+    if (node) { node.style.left = x + 'px'; node.style.top = y + 'px'; node.style.transform = `rotate(${o.rot + deg}deg)`; }
+  }
+  const box = R.selLayer.firstChild;
+  if (box) { box.style.transformOrigin = '50% 50%'; box.style.transform = `rotate(${deg}deg)`; box.style.animation = 'none'; }
+  const [bx, by] = turnAbout(Q.cx, Q.cy + Q.half + (ROT_GAP + 40) / S.view.s, deg);
+  Q.badge.style.left = bx + 'px'; Q.badge.style.top = by + 'px'; Q.badge.textContent = Math.round(deg) + '°';
+  scheduleLive();
+}
+function finishRotate() {
+  const Q = S.rot;
+  S.rot = null;
+  if (Q.deg === 0) { renderInk(); renderTexts(); showSelection(); return; }
+  pushUndo();
+  S.rot = Q;                                   // turnAbout works from the pivot
+  const r1 = v => Math.round(v * 10) / 10, turn = Q.deg * Math.PI / 180;
+  for (const [s, pts] of Q.strokes) {
+    s.points = pts.map(([x, y, ...rest]) => {
+      if (rest.length >= 3) rest[2] = Math.round((rest[2] + turn) * 100) / 100;    // the Pencil's lean turns too
+      const [nx, ny] = turnAbout(x, y, Q.deg);
+      return [r1(nx), r1(ny), ...rest];
+    });
+    s.bbox = computeBBox(s.points);
+    invalidateStroke(s);
+  }
+  for (const [im, o] of Q.images) {
+    const [x, y] = turnAbout(o.x + im.w / 2, o.y + im.h / 2, Q.deg);
+    im.x = x - im.w / 2; im.y = y - im.h / 2; im.ang = (o.ang + Q.deg) % 360;
+  }
+  for (const [t, o] of Q.texts) { [t.x, t.y] = turnAbout(o.x, o.y, Q.deg); t.rot = (o.rot + Q.deg) % 360; }
+  S.rot = null;
+  renderInk(); renderTexts(); showSelection(); changed();
+}
+
 // Flip what's selected in place: left-right (across = true) or top-bottom. Text boxes move to their mirrored
 // spot but stay readable.
 function mirrorSelection(across) {
@@ -1372,6 +1459,7 @@ function mirrorSelection(across) {
   }
   for (const im of images) {
     if (across) { im.x = sum - im.x - im.w; im.mx = !im.mx; } else { im.y = sum - im.y - im.h; im.my = !im.my; }
+    if (im.ang) im.ang = -im.ang;
   }
   for (const t of texts) {
     const q = textBounds(t, textHeight(t));
@@ -1563,7 +1651,7 @@ function buildOptions() {
   const o = R.opts;
   o.innerHTML = '';
   const conf = settings.tools[tool];
-  if (tool === 'lasso') { o.append(el('span', { class: 'hint' }, 'Circle items to select them, then drag to move or use the corner handle to resize.')); return; }
+  if (tool === 'lasso') { o.append(el('span', { class: 'hint' }, 'Circle items to select them, then drag to move. The corner handle resizes and the one below rotates.')); return; }
   if (conf.color !== undefined) {
     const colors = tool === 'highlighter' ? HL_COLORS : PEN_COLORS;
     for (const c of colors) o.append(el('button', { class: 'swatch' + (conf.color === c ? ' on' : ''), style: `--c:${c}`, 'aria-label': c, onclick: () => setOpt('color', c) }));
