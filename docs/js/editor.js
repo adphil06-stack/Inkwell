@@ -248,11 +248,18 @@ async function movePage(i, dir) {
 // ---------- Saving ----------
 function changed() {
   if (S.idx === 0) S.thumbDirty = true;
+  if (!S.dirtyAt) S.dirtyAt = performance.now();
   clearTimeout(S.saveTimer);
-  S.saveTimer = setTimeout(save, 700);
+  S.saveTimer = setTimeout(saveWhenIdle, 700);
+}
+// Saving a full page takes a moment, so wait for a gap in the writing (but never more than 6 seconds).
+function saveWhenIdle() {
+  if (!S) return;
+  if ((S.mode || penActive(500)) && performance.now() - S.dirtyAt < 6000) { S.saveTimer = setTimeout(saveWhenIdle, 250); return; }
+  save();
 }
 async function save() {
-  S.saveTimer = null;
+  S.saveTimer = null; S.dirtyAt = 0;
   if (!S.page) return;
   await db.put('pages', S.page);
   await saveNotebook();
@@ -366,7 +373,7 @@ function layoutSoon(ms = 350) {
   clearTimeout(S.layT);
   S.layT = setTimeout(() => { if (!S || !S.page) return; requestAnimationFrame(() => {
     if (!S || !S.page) return;
-    if (S.mode || S.zoomFrom || S.pointers.size) layoutSoon(ms); else layoutCanvases();
+    if (S.mode || S.zoomFrom || S.pointers.size || penActive(500)) layoutSoon(ms); else layoutCanvases();
   }); }, ms);
 }
 // Safari can leave a canvas blank after it's been resized and redrawn, until something else on screen changes.
@@ -498,7 +505,7 @@ function clearLive() { R.liveCtx.setTransform(1, 0, 0, 1, 0, 0); R.liveCtx.clear
 // coarse grid so ordinary panning rarely needs a new canvas.
 function placeLive() {
   const v = S.view, r = S.rect || stageRect(), W = S.page.width, H = S.page.height;
-  const pad = Math.max(r.width, r.height) * 0.5 / v.s, g = 256;
+  const pad = Math.max(r.width, r.height) * 0.12 / v.s, g = 256;
   const x0 = Math.max(0, Math.floor((-v.tx / v.s - pad) / g) * g);
   const y0 = Math.max(0, Math.floor((-v.ty / v.s - pad) / g) * g);
   const x1 = Math.min(W, Math.ceil(((r.width - v.tx) / v.s + pad) / g) * g);
@@ -527,7 +534,8 @@ function drawLive() {
     for (const fills of [true, false]) for (const s of page.strokes) if (S.sel.strokes.has(s.id) && (s.tool === 'fill') === fills) drawStroke(ctx, s);
   } else if (S.mode === 'draw' && S.cur) {
     invalidateStroke(S.cur);
-    drawStroke(ctx, S.cur);
+    // Predicted points only fill the gap on screen; they're never saved
+    drawStroke(ctx, S.ahead && S.ahead.length && !S.cur.snapped ? { ...S.cur, points: S.cur.points.concat(S.ahead) } : S.cur);
   } else if (S.mode === 'erase' && S.eraserPos) {
     const [x, y] = S.eraserPos;
     ctx.beginPath(); ctx.arc(x, y, settings.tools.eraser.size / 2, 0, Math.PI * 2);
@@ -600,7 +608,13 @@ function onDown(e) {
   if (e.target.closest('#selMenu, #fillMenu, .tb-grip, .tb-width')) return;
   // A finger that lands on an edge arrow still counts as one half of a pinch.
   const onArrow = !!e.target.closest('.edge-arrow'), second = e.pointerType === 'touch' && touchList().length === 1;
-  if (onArrow && e.pointerType !== 'touch') return;
+  if (onArrow && e.pointerType === 'mouse') return;
+  // The Pencil can write straight over a page arrow. Only a quick tap there, when you weren't just writing, turns the page.
+  let arrowTap = 0;
+  if (onArrow && e.pointerType === 'pen' && !penActive(1200)) {
+    arrowTap = e.target.closest('.edge-arrow').id === 'edgePrev' ? -1 : 1;
+    if (S.tool === 'eraser' || S.tool === 'text') { S.lastPen = performance.now(); turnPage(arrowTap); return; }
+  }
   if (S.tool === 'text' && e.target.closest('.textbox') && !second) return;
   if (document.activeElement && document.activeElement.classList.contains('textbox') && !e.target.closest('.textbox')) {
     document.activeElement.blur();
@@ -628,7 +642,13 @@ function onDown(e) {
   if (e.pointerType === 'pen') {
     S.lastPen = performance.now();
     if (!settings.penSeen) { settings.penSeen = true; saveSettings(); }
+    // If the last lift was never reported, finish that stroke now instead of ignoring this new one.
+    if (S.drawPointer != null && S.drawType === 'pen') {
+      const q = S.pointers.get(S.drawPointer) || { x: e.clientX, y: e.clientY };
+      onUp({ type: 'pointerup', pointerId: S.drawPointer, pointerType: 'pen', clientX: q.x, clientY: q.y });
+    }
     rejectHandTouches();
+    S.arrowTap = arrowTap;
   }
 
   S.pointers.set(e.pointerId, { type: e.pointerType, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), big });
@@ -638,6 +658,7 @@ function onDown(e) {
     const touches = touchList();
     if (touches.length === 2) {
       if (touches[0].big && touches[1].big) return;   // two large contacts are a hand, not a pinch
+      if (penActive(1500) && Math.abs(touches[1].t0 - touches[0].t0) > 400) return;   // a hand settling between words
       if (S.drawPointer != null && S.drawType === 'touch') cancelAction();
       if (S.mode === 'pan' || S.mode === null || S.drawPointer == null) startPinch();
       return;
@@ -645,6 +666,7 @@ function onDown(e) {
     if (touches.length === 3) {
       // Already zooming: a stray third contact (knuckle, palm edge) must not turn it into a page swipe.
       if (S.mode === 'pinch' && (S.pinch.zoomed || performance.now() - S.pinch.t0 > 250)) { S.pointers.delete(e.pointerId); return; }
+      if (penActive(700)) return;
       startSwipe3(); return;
     }
     if (touches.length > 3 || S.mode === 'swipe3') return;
@@ -666,7 +688,10 @@ const penActive = (ms = 450) => S.drawType === 'pen' || performance.now() - (S.l
 // Undo whatever it did (scroll/zoom/stroke) and stop listening to it.
 function rejectHandTouches() {
   if (S.mode === 'pan' && S.pan) { S.view.tx = S.pan.tx0; S.view.ty = S.pan.ty0; applyView(); S.mode = null; S.pan = null; }
-  if (S.mode === 'pinch' && S.pinch) { S.view = { s: S.pinch.s0, tx: S.pinch.tx0, ty: S.pinch.ty0 }; applyView(); layoutCanvases(); S.mode = null; S.pinch = null; }
+  if (S.mode === 'pinch' && S.pinch) { S.view = { s: S.pinch.s0, tx: S.pinch.tx0, ty: S.pinch.ty0 }; applyView(); layoutSoon(); S.mode = null; S.pinch = null; }
+  if (S.mode === 'swipe3' && S.sw) { S.view.tx = S.sw.tx0; S.view.ty = S.sw.ty0; applyView(); }
+  if (S.mode === 'swipe3' || S.mode === 'swipe3done') S.mode = null;
+  S.late.clear();
   if (S.drawPointer != null && S.drawType === 'touch') cancelAction();
   for (const [id, p] of S.pointers) if (p.type === 'touch') S.pointers.delete(id);
 }
@@ -773,7 +798,7 @@ function onMove(e) {
   if (!p) {
     const late = S.late.get(e.pointerId);
     if (late) {
-      if (penActive(120) || Math.hypot(e.clientX - late.x0, e.clientY - late.y0) < 6) return;
+      if (penActive(200) || Math.hypot(e.clientX - late.x0, e.clientY - late.y0) < 14) return;
       S.late.delete(e.pointerId);
       if (S.mode || touchList().length > 1) return;
       S.pointers.set(e.pointerId, { type: 'touch', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now() });
@@ -788,6 +813,10 @@ function onMove(e) {
   if (S.mode === 'pinch') { updatePinch(); return; }
   if (S.mode === 'swipe3') { updateSwipe3(); return; }
   if (S.mode === 'pan' && e.pointerId === S.pan.id) {
+    if (!S.pan.live) {      // ignore small shifts (more so just after writing, when it's probably your hand)
+      if (Math.hypot(e.clientX - S.pan.x0, e.clientY - S.pan.y0) < (penActive(1500) ? 24 : 6)) return;
+      S.pan.live = true; S.pan.x0 = e.clientX; S.pan.y0 = e.clientY;
+    }
     S.view.tx = S.pan.tx0 + (e.clientX - S.pan.x0);
     S.view.ty = S.pan.ty0 + (e.clientY - S.pan.y0);
     clampView(S.rect || undefined); moveView(); return;
@@ -797,6 +826,9 @@ function onMove(e) {
   let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
   if (!evs || !evs.length) evs = [e];
   movePressure = e.pressure;
+  S.ahead = null;
+  if (S.mode === 'draw' && e.pointerType === 'pen' && S.cur.style !== 'pencil' && e.getPredictedEvents)
+    S.ahead = e.getPredictedEvents().slice(0, 2).map(ev => [...toPage(ev), pressureOf(e)]);
   for (const ev of evs) {
     const [x, y] = toPage(ev);
     switch (S.mode) {
@@ -840,7 +872,11 @@ function onUp(e) {
   }
   if (S.mode === 'pan' && S.pan && e.pointerId === S.pan.id) { endPan(e); return; }
   if (e.pointerId !== S.drawPointer) return;
-  if (e.type === 'pointercancel' && S.mode === 'draw') { cancelAction(); return; }
+  const arrow = S.arrowTap;
+  S.arrowTap = 0;
+  if (arrow && p && Math.hypot(p.x - p.x0, p.y - p.y0) < 8 && performance.now() - p.t0 < 400) { cancelAction(); turnPage(arrow); return; }
+  // iPadOS sometimes interrupts the Pencil partway through. Keep what was written; only drop interrupted finger strokes.
+  if (e.type === 'pointercancel' && S.mode === 'draw' && e.pointerType !== 'pen') { cancelAction(); return; }
   clearTimeout(S.holdTimer);
   switch (S.mode) {
     case 'draw': commitStroke(p); break;
@@ -1008,21 +1044,33 @@ function startPinch() {
     d0: Math.hypot(a.x - b.x, a.y - b.y), m0: [(a.x + b.x) / 2, (a.y + b.y) / 2],
     s0: S.view.s, tx0: S.view.tx, ty0: S.view.ty, t0: performance.now(), moved: false,
   };
+  S.pinch.dI = S.pinch.d0; S.pinch.mI = S.pinch.m0;      // where the fingers first landed
+  S.pinch.hand = penActive(700);      // landed right after writing: could be your hand, so it must never count as an Undo tap
 }
 function updatePinch() {
   const [a, b] = touchList();
   if (!b) return;
   // Two fingers close together can be merged by the iPad, which makes one leap. Carry on from there instead of jumping.
   const last = S.pinch.last;
-  if (last && Math.max(Math.hypot(a.x - last[0], a.y - last[1]), Math.hypot(b.x - last[2], b.y - last[3])) > 110) {
-    const { moved, zoomed, t0 } = S.pinch;
-    startPinch(); Object.assign(S.pinch, { moved, zoomed, t0 });
+  const d = Math.max(30, Math.hypot(a.x - b.x, a.y - b.y)), m = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+  if (last) {
+    const was = Math.max(30, Math.hypot(last[0] - last[2], last[1] - last[3])), leap = Math.max(Math.hypot(a.x - last[0], a.y - last[1]), Math.hypot(b.x - last[2], b.y - last[3]));
+    if (leap > 110 || (leap > 25 && Math.max(d / was, was / d) > 1.3)) {
+      const { moved, zoomed, t0, dI, mI } = S.pinch;
+      startPinch(); Object.assign(S.pinch, { moved, zoomed, t0, dI, mI, live: true });
+    }
   }
   S.pinch.last = [a.x, a.y, b.x, b.y];
   const P = S.pinch, r = S.rect;
-  const d = Math.hypot(a.x - b.x, a.y - b.y), m = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-  if (Math.abs(d - P.d0) > 14) P.zoomed = P.moved = true;   // a small quick pinch is a zoom, not an undo tap
-  if (Math.hypot(m[0] - P.m0[0], m[1] - P.m0[1]) > 22) P.moved = true;
+  if (!P.live) {
+    // Wait for a clear movement, then start from there so nothing jumps. Just after writing it takes a bit more,
+    // because two resting points of your hand look a lot like two fingers.
+    const need = penActive(1500) ? 22 : 5;
+    if (Math.max(Math.abs(d - P.d0), Math.hypot(m[0] - P.m0[0], m[1] - P.m0[1])) < need) return;
+    P.live = true; P.d0 = d; P.m0 = m;
+  }
+  if (Math.abs(d - P.dI) > 14) P.zoomed = P.moved = true;   // a small quick pinch is a zoom, not an undo tap
+  if (Math.hypot(m[0] - P.mI[0], m[1] - P.mI[1]) > 22) P.moved = true;
   const s = Math.max(S.fit * 0.25, Math.min(S.fit * 8, P.s0 * d / P.d0));
   const px = (P.m0[0] - r.left - P.tx0) / P.s0, py = (P.m0[1] - r.top - P.ty0) / P.s0;
   S.view = { s, tx: m[0] - r.left - px * s, ty: m[1] - r.top - py * s };
@@ -1032,9 +1080,9 @@ function updatePinch() {
 function endPinch() {
   const P = S.pinch;
   S.mode = null;
-  // Two-finger tap = undo (works right after writing too — two fingertips landing together is never a palm).
+  // Two-finger tap = undo, unless it lands within 0.7 s of the Pencil lifting.
   S.pinchEnd = performance.now();
-  if (P && !P.moved && performance.now() - P.t0 < 420 && S.drawType !== 'pen') {
+  if (P && !P.moved && !P.hand && performance.now() - P.t0 < 420 && S.drawType !== 'pen') {
     S.view = { s: P.s0, tx: P.tx0, ty: P.ty0 };   // a tap leaves the page exactly where it was
     undo(); toast('Undo');
   }
@@ -1135,8 +1183,9 @@ function bindEdgeArrows() {
     const b = $('#' + id);
     b.innerHTML = icons[dir < 0 ? 'prev' : 'next'];
     let down = null;
-    b.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') e.stopPropagation(); e.preventDefault(); down = { x: e.clientX, y: e.clientY, t: performance.now() }; b.classList.add('pressed'); });
+    b.addEventListener('pointerdown', e => { if (e.pointerType === 'pen') return; if (e.pointerType !== 'touch') e.stopPropagation(); e.preventDefault(); down = { x: e.clientX, y: e.clientY, t: performance.now() }; b.classList.add('pressed'); });
     b.addEventListener('pointerup', e => {
+      if (e.pointerType === 'pen') { b.classList.remove('pressed'); return; }     // the page handles the Pencil
       if (e.pointerType !== 'touch') e.stopPropagation(); b.classList.remove('pressed');
       const pinching = S && (S.mode || performance.now() - (S.pinchEnd || -1e9) < 500);
       if (down && !pinching && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 16 && performance.now() - down.t < 700) turnPage(dir);
@@ -1160,7 +1209,7 @@ function endPan(e) {
   const dx = e.clientX - S.pan.x0, dy = e.clientY - S.pan.y0;
   S.mode = null;
   rememberView();
-  if (S.fillPts && Math.hypot(dx, dy) < 8 && performance.now() - S.pan.t0 < 500) { S.rect = stageRect(); fillTap(...toPage(e)); return; }
+  if (S.fillPts && !S.pan.live && Math.hypot(dx, dy) < 8 && performance.now() - S.pan.t0 < 500) { S.rect = stageRect(); fillTap(...toPage(e)); return; }
   // Swipe left/right at normal zoom flips pages
   if (!penActive(900) && S.view.s <= S.fit * 1.05 && Math.abs(dx) > 110 && Math.abs(dx) > Math.abs(dy) * 2 && performance.now() - S.pan.t0 < 600) {
     gotoPage(S.idx + (dx < 0 ? 1 : -1));
@@ -1984,7 +2033,10 @@ function bindUI() {
   st.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') clearHover(); });
   st.addEventListener('lostpointercapture', e => { if (S && S.pointers.has(e.pointerId)) onUp(e); });
   // Stop iOS from scrolling/zooming the whole web page or showing the magnifier.
-  st.addEventListener('touchstart', e => { if (!e.target.closest('.textbox, #selMenu, #fillMenu, .edge-arrow')) e.preventDefault(); }, { passive: false });
+  st.addEventListener('touchstart', e => {
+    const stylus = [...e.changedTouches].some(t => t.touchType === 'stylus');
+    if (!e.target.closest(stylus ? '.textbox, #selMenu, #fillMenu' : '.textbox, #selMenu, #fillMenu, .edge-arrow')) e.preventDefault();
+  }, { passive: false });
   st.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
   st.addEventListener('contextmenu', e => e.preventDefault());
   // Buttons that float over the page (Fill, and the lasso menu) react to the press itself. Safari doesn't send a
