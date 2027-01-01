@@ -8,7 +8,7 @@ import { renderPageCanvas, bgURL, exportPDF, shareOrDownload, releasePage } from
 import { Recorder, fmtTime } from './audio.js';
 import { importFile, IMPORT_ACCEPT } from './slides.js';
 import { planCleanup } from './refine.js';
-import { nowIn } from './trace.js';
+import { nowIn, maxPixels } from './trace.js';
 import { themePicker, applyTheme, fontPicker, applyFont, withReveal } from './theme.js';
 import { $, $$, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile, colorPicker } from './ui.js';
 
@@ -178,6 +178,8 @@ async function gotoPage(i, refit = false) {
   renderTexts();
   updateChrome();
   if (!R.pagesPanel.hidden) markCurrentThumb();
+  // The last page is off screen now: let go of its decoded pictures (about 22 MB for an imported PDF page).
+  if (prev && prev !== S.page) releasePage(prev, S.page);
   warmNeighbours();
 }
 
@@ -434,8 +436,18 @@ function showDrawing(frames = 3) {
   });
 }
 // iPadOS may throw a canvas's contents away to save memory, mostly while the app is in the background.
+// While you're in another app, give the page's drawing memory back. iPadOS shuts down the heaviest apps in the
+// background first, and Inkwell would then have to start over. It's drawn again the moment you return.
+let parkTimer = null, parked = false;
+function parkCanvases() {
+  if (!S || !S.page || !document.hidden || S.recorder.active) return;
+  parked = true;
+  for (const c of [R.bg, R.ink, R.live]) c.width = c.height = 1;
+  S.liveRect = null;
+  clearInkCaches();
+}
 function redrawPage() {
-  if (!S || !S.page || R.view.hidden) return;
+  if (!S || !S.page || R.view.hidden || parked) return;
   renderBg();
   renderInk(S.mode === 'move' || S.mode === 'scale' ? selIds() : null);
   scheduleLive();
@@ -488,7 +500,7 @@ function settleZoom() {      // redraw the page sharply at the new size, and rem
 
 function targetRes() {
   const W = S.page.width, H = S.page.height;
-  const maxR = Math.min(3, Math.sqrt(12e6 / (W * H)));
+  const maxR = Math.min(3, Math.sqrt(maxPixels / (W * H)));
   return Math.max(0.5, Math.min(maxR, S.view.s * (window.devicePixelRatio || 1)));
 }
 
@@ -1959,6 +1971,7 @@ async function drawThumb(holder) {
   const src = c.toDataURL('image/jpeg', 0.85);
   c.width = c.height = 0;
   if (!S) return;
+  if (page !== S.page) releasePage(page, S.page);
   if (S.edits === edits) S.thumbs.set(id, src);
   show(src);
 }
@@ -2162,7 +2175,13 @@ function bindUI() {
   };
   document.addEventListener('touchend', screenClear);
   document.addEventListener('touchcancel', screenClear);
-  document.addEventListener('visibilitychange', () => { if (!S) return; if (document.hidden) forgetTouches(); else redrawPage(); });
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(parkTimer);
+    if (!S) return;
+    if (document.hidden) { forgetTouches(); parkTimer = setTimeout(parkCanvases, 1500); }
+    else if (parked) { parked = false; layoutCanvases(true); scheduleLive(); }
+    else redrawPage();
+  });
   window.addEventListener('pageshow', redrawPage);
   for (const c of [R.bg, R.ink, R.live]) c.addEventListener('contextrestored', redrawPage);
   document.addEventListener('gesturestart', e => { if (S) e.preventDefault(); });   // never zoom the web page itself

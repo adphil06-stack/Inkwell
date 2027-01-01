@@ -77,7 +77,9 @@ export async function importPDF(file, onProgress = () => {}) {
     const page = newPage(null, 'blank', 'white', pageW, pageH);
     page.bg = blob;
     pages.push(page);
+    p.cleanup();
   }
+  await doc.destroy();          // the PDF itself isn't needed any more
   return pages;
 }
 

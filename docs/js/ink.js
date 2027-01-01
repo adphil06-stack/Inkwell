@@ -165,7 +165,7 @@ function paintPencil(ctx, stroke, skipFirst = false) {
 const pencilCache = new WeakMap();
 // All the cached pictures together stay under a memory budget. The least recently drawn go first, and a
 // picture drawn in the last half second is never dropped (so a page full of shading can't thrash).
-const PENCIL_BUDGET = 64e6;                 // bytes (about 16 million pixels)
+const PENCIL_BUDGET = 32e6;                 // bytes (about 8 million pixels)
 const pencilLRU = new Map();                // entry -> { points, scale }
 let pencilBytes = 0;
 function dropPencilEntry(entry) {

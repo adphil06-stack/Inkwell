@@ -1,7 +1,7 @@
 // Offline support. The app's own files live in a cache per version and are only ever replaced all together, so
 // old and new code can't mix. Big libraries, fonts and icons rarely change, so they're kept between versions
 // (bump LIBS if one of them is replaced).
-const VERSION = 'inkwell-v44';
+const VERSION = 'inkwell-v45';
 const LIBS = 'inkwell-libs-1';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/fonts.css',
