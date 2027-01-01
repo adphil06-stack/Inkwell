@@ -16,6 +16,15 @@
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/fonts.css">
   <script>
+    // If the app couldn't get past opening twice in a row, stop and offer a way back in instead of crashing again.
+    // js/app.js sets the count back to 0 a few seconds after a good start.
+    try {
+      var boots = (+localStorage.getItem('inkwell.boot') || 0) + 1;
+      localStorage.setItem('inkwell.boot', String(boots));
+      window.INKWELL_RECOVER = boots > 2;
+    } catch (e) {}
+  </script>
+  <script>
     // ?theme=forest picks the theme (and Home Screen icon) for a fresh install, so "Add to Home Screen"
     // from that link gets the matching icon.
     try {
@@ -110,6 +119,44 @@
     </footer>
   </section>
 
-  <script type="module" src="js/app.js"></script>
+  <div id="recover" class="recover" hidden>
+    <h2>Inkwell had trouble opening</h2>
+    <p>Your notes are still saved on this iPad. Don't delete the app, because that would delete them too.</p>
+    <p><button id="recGo" class="btn primary">Open Inkwell</button> <button id="recSave" class="btn">Back up my notes</button></p>
+    <p id="recMsg" class="small"></p>
+  </div>
+  <script>
+    function startInkwell() { var s = document.createElement('script'); s.type = 'module'; s.src = 'js/app.js'; document.body.appendChild(s); }
+    if (!window.INKWELL_RECOVER) startInkwell();
+    else {
+      var box = document.getElementById('recover'), msg = document.getElementById('recMsg');
+      box.hidden = false; document.getElementById('library').hidden = true;
+      document.getElementById('recGo').onclick = async function () {
+        msg.textContent = 'Opening…';
+        localStorage.setItem('inkwell.boot', '0');
+        // Get a fresh copy of the app itself (this never touches notes)
+        if (navigator.onLine && 'serviceWorker' in navigator) try {
+          await fetch('index.html?fresh=' + Date.now(), { cache: 'no-store' });
+          for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+          for (const k of await caches.keys()) await caches.delete(k);
+        } catch (e) {}
+        location.reload();
+      };
+      document.getElementById('recSave').onclick = async function () {
+        msg.textContent = 'Making a backup…';
+        try {
+          const db = await import('./js/db.js'), blob = await db.exportBackup(), name = 'Inkwell backup ' + new Date().toISOString().slice(0, 10) + '.json';
+          const file = new File([blob], name, { type: 'application/json' }), url = URL.createObjectURL(file);
+          msg.innerHTML = '';
+          const b = document.createElement('button'); b.className = 'btn primary'; b.textContent = 'Save backup file';
+          b.onclick = async function () {
+            if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) {} }
+            else { const a = document.createElement('a'); a.href = url; a.download = name; a.click(); }
+          };
+          msg.append('Your backup is ready. ', b);
+        } catch (e) { msg.textContent = "The backup didn't work: " + e.message; }
+      };
+    }
+  </script>
 </body>
 </html>

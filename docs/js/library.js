@@ -4,6 +4,7 @@ import { drawTemplate, TEMPLATES, PAPER_COLORS } from './ink.js';
 import { exportPDF, shareOrDownload } from './export.js';
 import { importFile, IMPORT_ACCEPT } from './slides.js';
 import { openEditor, settings, saveSettings } from './editor.js';
+import { lastCrash } from './trace.js';
 import { themePicker, applyTheme, fontPicker, applyFont, withReveal, themeIcon, iconTheme } from './theme.js';
 import { $, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile } from './ui.js';
 
@@ -659,6 +660,8 @@ async function settingsDialog() {
   hold.onchange = () => { settings.holdToShape = hold.checked; saveSettings(); };
   let usage = '';
   try { const est = await navigator.storage.estimate(); usage = `Using ${(est.usage / 1048576).toFixed(1)} MB of storage on this device.`; } catch {}
+  const crash = lastCrash();
+  if (crash) usage += ` Last closed unexpectedly ${new Date(crash.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, while ${crash.what}.`;
   const backup = el('button', { class: 'btn' }, 'Back up all notebooks');
   const restore = el('button', { class: 'btn' }, 'Restore from backup');
   const iconImg = el('img', { class: 'app-icon-preview', src: themeIcon(settings.theme || 'paper'), alt: 'App icon for this theme' });

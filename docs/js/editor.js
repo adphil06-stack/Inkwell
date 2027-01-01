@@ -8,6 +8,7 @@ import { renderPageCanvas, bgURL, exportPDF, shareOrDownload, releasePage } from
 import { Recorder, fmtTime } from './audio.js';
 import { importFile, IMPORT_ACCEPT } from './slides.js';
 import { planCleanup } from './refine.js';
+import { nowIn } from './trace.js';
 import { themePicker, applyTheme, fontPicker, applyFont, withReveal } from './theme.js';
 import { $, $$, el, icons, toast, actions, prompt, confirm, custom, progress, pickFile, colorPicker } from './ui.js';
 
@@ -79,6 +80,7 @@ function refs() {
 // ---------- Open / close ----------
 export async function openEditor(nbId, onExit) {
   if (!bound) { refs(); bindUI(); bound = true; }
+  nowIn('opening a notebook');
   const nb = await db.get('notebooks', nbId);
   S = {
     nb, idx: 0, page: null, edits: 0, thumbs: new Map(), cache: new Map(), hist: new Map(), h: null,
@@ -92,6 +94,7 @@ export async function openEditor(nbId, onExit) {
   let startIdx = 0;
   try { startIdx = JSON.parse(localStorage.getItem('inkwell.view.' + nb.id)).idx || 0; } catch {}
   await gotoPage(Math.min(startIdx, nb.pageIds.length - 1), true);
+  setTimeout(() => S && S.nb === nb && nowIn('in a notebook'), 1500);
 }
 
 async function closeEditor() {
@@ -113,6 +116,7 @@ async function closeEditor() {
   for (const c of [R.bg, R.ink, R.live]) c.width = c.height = 1;
   R.pagesPanel.querySelectorAll('canvas').forEach(c => { c.width = c.height = 0; });
   const done = S.onExit;
+  nowIn('in the library');
   S = null;
   done && done();
 }

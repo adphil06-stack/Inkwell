@@ -579,3 +579,8 @@ body, .libbar, .ed-top, .ed-opts, .ed-bottom, .pages-panel, .audio-bar, .modal, 
 .rot-handle::before { content: ''; position: absolute; left: 50%; bottom: 100%; width: calc(2px * var(--inv, 1)); height: calc(32px * var(--inv, 1)); margin-left: calc(-1px * var(--inv, 1)); background: var(--accent); }
 .rot-handle svg { width: 62%; height: 62%; }
 .rot-badge { position: absolute; transform: translate(-50%, -50%); padding: calc(5px * var(--inv, 1)) calc(11px * var(--inv, 1)); border-radius: calc(12px * var(--inv, 1)); background: var(--accent); color: #fff; font-weight: 600; font-size: calc(15px * var(--inv, 1)); line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Recovery screen */
+.recover { max-width: 480px; margin: 18vh auto 0; padding: 28px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); line-height: 1.5; }
+.recover h2 { margin: 0 0 10px; }
+.recover[hidden] { display: none; }
