@@ -39,6 +39,7 @@ async function tx(store, mode = 'readonly') {
 export const db = {
   async get(store, id) { return wrap((await tx(store)).get(id)); },
   async all(store) { return wrap((await tx(store)).getAll()); },
+  async keys(store) { return wrap((await tx(store)).getAllKeys()); },
   async put(store, value) { return wrap((await tx(store, 'readwrite')).put(value)); },
   async del(store, id) { return wrap((await tx(store, 'readwrite')).delete(id)); },
   async byNotebook(store, notebookId) {
@@ -83,11 +84,14 @@ export async function createNotebook({ title, cover, template, paperColor, folde
 }
 
 export async function deleteNotebook(id) {
-  const pages = await db.byNotebook('pages', id);
-  for (const p of pages) await db.del('pages', p.id);
-  const audio = await db.byNotebook('audio', id);
-  for (const a of audio) await db.del('audio', a.id);
-  await db.del('notebooks', id);
+  // by key, in one go, without loading the pages or recordings
+  const t = (await open()).transaction(['pages', 'audio', 'notebooks'], 'readwrite');
+  for (const name of ['pages', 'audio']) {
+    const s = t.objectStore(name);
+    s.index('notebookId').getAllKeys(id).onsuccess = e => e.target.result.forEach(k => s.delete(k));
+  }
+  t.objectStore('notebooks').delete(id);
+  await new Promise((res, rej) => { t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error); });
 }
 
 export async function duplicateNotebook(id) {
@@ -96,7 +100,7 @@ export async function duplicateNotebook(id) {
   for (const pid of nb.pageIds) {
     const p = await db.get('pages', pid);
     if (!p) continue;
-    const np = { ...structuredClone(p), id: uid(), notebookId: copy.id };
+    const np = { ...p, id: uid(), notebookId: copy.id };
     await db.put('pages', np);
     copy.pageIds.push(np.id);
   }
@@ -113,15 +117,23 @@ async function dataURLToBlob(url) { return (await fetch(url)).blob(); }
 export async function exportBackup() {
   const out = { app: 'inkwell', version: 1, exported: Date.now() };
   try { out.settings = JSON.parse(localStorage.getItem('inkwell.settings') || 'null'); } catch {}
+  // One item at a time, so a big library never has to fit in memory all at once. Same file format as always.
+  const parts = [JSON.stringify(out).slice(0, -1)];
   for (const s of ['folders', 'notebooks', 'pages', 'audio']) {
-    const rows = await db.all(s);
-    for (const r of rows) {
+    parts.push(`,"${s}":[`);
+    let first = true;
+    for (const key of await db.keys(s)) {
+      const r = await db.get(s, key);
+      if (!r) continue;
       if (r.bg instanceof Blob) r.bg = { __blob: await blobToDataURL(r.bg) };
       if (r.blob instanceof Blob) r.blob = { __blob: await blobToDataURL(r.blob) };
+      parts.push(new Blob([(first ? '' : ',') + JSON.stringify(r)]));
+      first = false;
     }
-    out[s] = rows;
+    parts.push(']');
   }
-  return new Blob([JSON.stringify(out)], { type: 'application/json' });
+  parts.push('}');
+  return new Blob(parts, { type: 'application/json' });
 }
 
 export async function importBackup(file) {

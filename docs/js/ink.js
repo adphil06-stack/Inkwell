@@ -140,10 +140,19 @@ function walkPencil(stroke, fn) {
   }
 }
 
-function paintPencil(ctx, stroke) {
+// While a Pencil stroke is being drawn, only its new marks need painting: they go on top of the ones already on
+// the live layer. `done` is how many points were painted before; returns the new count.
+export function paintPencilFrom(ctx, stroke, done) {
+  const pts = stroke.points;
+  if (!done) { ctx.save(); paintPencil(ctx, stroke); ctx.restore(); return pts.length; }
+  if (pts.length > done) { ctx.save(); paintPencil(ctx, { ...stroke, points: pts.slice(done - 1) }, true); ctx.restore(); }
+  return pts.length;
+}
+function paintPencil(ctx, stroke, skipFirst = false) {
   ctx.fillStyle = grainPattern(ctx, stroke.color);
   // Each mark overlaps ~4 neighbours, so give it the opacity that builds up to the target after overlap.
   walkPencil(stroke, (x, y, w, a, t, az) => {
+    if (skipFirst) { skipFirst = false; return; }
     ctx.globalAlpha = 1 - Math.pow(1 - Math.min(0.97, a), 1 / 4);
     ctx.beginPath();
     ctx.ellipse(x, y, w / 2, (w / 2) * (1 - 0.55 * t), az, 0, Math.PI * 2);
@@ -157,14 +166,14 @@ const pencilCache = new WeakMap();
 // All the cached pictures together stay under a memory budget. The least recently drawn go first, and a
 // picture drawn in the last half second is never dropped (so a page full of shading can't thrash).
 const PENCIL_BUDGET = 64e6;                 // bytes (about 16 million pixels)
-const pencilLRU = new Map();                // entry -> { stroke, scale }
+const pencilLRU = new Map();                // entry -> { points, scale }
 let pencilBytes = 0;
 function dropPencilEntry(entry) {
   const info = pencilLRU.get(entry);
   if (!info) return;
   pencilLRU.delete(entry);
   pencilBytes -= entry.bytes;
-  const byScale = pencilCache.get(info.stroke);
+  const byScale = pencilCache.get(info.points);
   if (byScale && byScale.get(info.scale) === entry) byScale.delete(info.scale);
   entry.canvas.width = entry.canvas.height = 0;   // Safari frees canvas memory right away when it's sized to 0
 }
@@ -186,9 +195,11 @@ function drawPencil(ctx, stroke, alpha) {
   const scale = Math.round(Math.hypot(m.a, m.b) * 100) / 100 || 1;
   // The stroke being drawn right now changes every frame: paint it directly.
   if (!stroke.bbox) { ctx.save(); ctx.globalAlpha = alpha; paintPencil(ctx, stroke); ctx.restore(); return; }
-  let byScale = pencilCache.get(stroke);
-  if (!byScale) { byScale = new Map(); pencilCache.set(stroke, byScale); }
+  const key = stroke.points;
+  let byScale = pencilCache.get(key);
+  if (!byScale) { byScale = new Map(); pencilCache.set(key, byScale); }
   let entry = byScale.get(scale);
+  if (entry && (entry.color !== stroke.color || entry.size !== stroke.size || entry.pressure !== stroke.pressure)) { dropPencilEntry(entry); entry = null; }
   if (!entry) {
     const reach = (stroke.reach || strokeReach(stroke)) / 2 + 2;
     const [a, b, c, d] = computeBBox(stroke.points);
@@ -200,12 +211,12 @@ function drawPencil(ctx, stroke, alpha) {
     const octx = off.getContext('2d');
     octx.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
     paintPencil(octx, stroke);
-    entry = { canvas: off, x0, y0, w: cw / scale, h: ch / scale, bytes: cw * ch * 4, used: 0 };
+    entry = { canvas: off, x0, y0, w: cw / scale, h: ch / scale, bytes: cw * ch * 4, used: 0, color: stroke.color, size: stroke.size, pressure: stroke.pressure };
     if (byScale.size >= 2) dropPencilEntry(byScale.values().next().value); // keep the screen + one other size (thumbnails/export)
     byScale.set(scale, entry);
-    pencilLRU.set(entry, { stroke, scale });
+    pencilLRU.set(entry, { points: key, scale });
     pencilBytes += entry.bytes;
-  } else { const info = pencilLRU.get(entry) || { stroke, scale }; pencilLRU.delete(entry); pencilLRU.set(entry, info); }   // most recently drawn goes last
+  } else { const info = pencilLRU.get(entry) || { points: key, scale }; pencilLRU.delete(entry); pencilLRU.set(entry, info); }   // most recently drawn goes last
   entry.used = performance.now();
   ctx.globalAlpha = alpha;
   ctx.drawImage(entry.canvas, entry.x0, entry.y0, entry.w, entry.h);
@@ -244,7 +255,33 @@ function polylinePath(points) {
   return path;
 }
 
+// Finished outlines, kept by the stroke's point list. Point lists are never edited in place, and undo steps share
+// them, so undoing, erasing or turning back to a page doesn't have to work the outlines out again.
 const pathCache = new WeakMap();
+const LOOK = ['tool', 'style', 'size', 'crisp', 'pressure', 'feel', 'cutStart', 'cutEnd'];
+function strokePath(s) {
+  const hit = pathCache.get(s.points);
+  if (hit) {
+    let same = true;
+    for (const k of LOOK) if (hit[k] !== s[k]) { same = false; break; }
+    if (same) return hit.path;
+  }
+  const path = s.tool === 'fill' ? fillPath(s.points) : s.crisp ? straightPath(s.points)
+    : s.tool === 'highlighter' ? polylinePath(s.points) : outlineToPath(strokeOutline(s));
+  const entry = { path };
+  for (const k of LOOK) entry[k] = s[k];
+  pathCache.set(s.points, entry);
+  return path;
+}
+// Work an outline out ahead of time, for a page that's likely to be opened next.
+export function warmStroke(s) { if (s.style !== 'pencil' || s.crisp || s.tool !== 'pen') strokePath(s); }
+
+// Everything a stroke can touch on the page, including line width.
+export function strokeBounds(s) {
+  const [a, b, c, d] = s.bbox || computeBBox(s.points), pad = Math.max(s.size, s.reach || 0) + 4;
+  return [a - pad, b - pad, c + pad, d + pad];
+}
+export const joinBounds = (p, q) => (!p ? q : !q ? p : [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[2], q[2]), Math.max(p[3], q[3])]);
 
 // Closed, gently rounded path around a fill's outline.
 export function fillPath(pts) {
@@ -257,9 +294,7 @@ export function fillPath(pts) {
 export function drawStroke(ctx, stroke, alpha = 1) {
   ctx.save();
   if (stroke.tool === 'fill') {
-    let path = pathCache.get(stroke);
-    if (!path) { path = fillPath(stroke.points); pathCache.set(stroke, path); }
-    ctx.globalAlpha = alpha; ctx.fillStyle = stroke.color; ctx.fill(path);
+    ctx.globalAlpha = alpha; ctx.fillStyle = stroke.color; ctx.fill(strokePath(stroke));
     ctx.restore();
     return;
   }
@@ -269,7 +304,7 @@ export function drawStroke(ctx, stroke, alpha = 1) {
     ctx.strokeStyle = stroke.color;
     ctx.lineWidth = stroke.size;
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.stroke(stroke.crisp ? straightPath(stroke.points) : polylinePath(stroke.points));
+    ctx.stroke(strokePath(stroke));
   } else if (stroke.style === 'pencil' && !stroke.crisp) {
     drawPencil(ctx, stroke, alpha);
   } else if (stroke.crisp) {
@@ -277,22 +312,20 @@ export function drawStroke(ctx, stroke, alpha = 1) {
     ctx.strokeStyle = stroke.color;
     ctx.lineWidth = stroke.size * 0.6;
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.stroke(straightPath(stroke.points));
+    ctx.stroke(strokePath(stroke));
   } else {
     ctx.globalAlpha = alpha;
-    let path = pathCache.get(stroke);
-    if (!path) { path = outlineToPath(strokeOutline(stroke)); pathCache.set(stroke, path); }
     ctx.fillStyle = stroke.color;
-    ctx.fill(path);
+    ctx.fill(strokePath(stroke));
   }
   ctx.restore();
 }
 
 export function invalidateStroke(stroke) {
-  pathCache.delete(stroke);
-  const byScale = pencilCache.get(stroke);
+  pathCache.delete(stroke.points);
+  const byScale = pencilCache.get(stroke.points);
   if (byScale) for (const entry of [...byScale.values()]) dropPencilEntry(entry);
-  pencilCache.delete(stroke);
+  pencilCache.delete(stroke.points);
 }
 
 function straightPath(points) {
@@ -301,19 +334,23 @@ function straightPath(points) {
   return p;
 }
 
-// Render a page's images + strokes. opts: { imgCache, onImageLoad, alphaFor(stroke), skip:Set }
+// Render a page's images + strokes. opts.region limits it to what touches that box. opts: { imgCache, onImageLoad, alphaFor(stroke), skip:Set }
 export function drawContent(ctx, page, opts = {}) {
   for (const im of page.images || []) {
     if (opts.skip && opts.skip.has(im.id)) continue;
+    if (opts.region && !overlaps(imageBounds(im), opts.region)) continue;
     const img = loadImage(im.src, opts.onImageLoad);
     if (img.complete && img.naturalWidth) drawRotatedImage(ctx, img, im.x, im.y, im.w, im.h, im.rot || 0, im);
   }
   // Fills first, so ink always stays visible on top of them
   for (const fills of [true, false]) for (const s of page.strokes) {
     if ((s.tool === 'fill') !== fills || (opts.skip && opts.skip.has(s.id))) continue;
+    if (opts.region && !overlaps(strokeBounds(s), opts.region)) continue;
     drawStroke(ctx, s, opts.alphaFor ? opts.alphaFor(s) : 1);
   }
 }
+
+const overlaps = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 
 const imgCache = new Map();
 // Let go of a decoded image (an imported PDF page can take 30 MB or more once decoded).
@@ -503,7 +540,8 @@ export function pointInPolygon(x, y, poly) {
   return inside;
 }
 
-export function strokeInLasso(stroke, poly) {
+export function strokeInLasso(stroke, poly, box = computeBBox(poly)) {
+  if (stroke.bbox && !overlaps(stroke.bbox, box)) return false;
   let n = 0;
   for (const [x, y] of stroke.points) if (pointInPolygon(x, y, poly)) n++;
   return n / stroke.points.length > 0.5;

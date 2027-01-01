@@ -1,7 +1,7 @@
 // Notebook editor: Apple Pencil input, gestures, tools, selection, pages and audio replay.
 import { db, uid, newPage } from './db.js';
 import {
-  drawTemplate, drawContent, drawStroke, invalidateStroke, strokeHit, strokeInLasso, strokeReach, fillPath, imageBounds, eraseFromStroke, distToSeg,
+  drawTemplate, drawContent, drawStroke, invalidateStroke, strokeHit, strokeInLasso, strokeReach, fillPath, imageBounds, strokeBounds, joinBounds, warmStroke, paintPencilFrom, eraseFromStroke, distToSeg,
   pointInPolygon, computeBBox, recognizeShape, loadImage, TEMPLATES, PAPER_COLORS, drawRotatedImage, textBounds, rotatePageCW, clearInkCaches,
 } from './ink.js';
 import { renderPageCanvas, bgURL, exportPDF, shareOrDownload, releasePage } from './export.js';
@@ -81,7 +81,7 @@ export async function openEditor(nbId, onExit) {
   if (!bound) { refs(); bindUI(); bound = true; }
   const nb = await db.get('notebooks', nbId);
   S = {
-    nb, idx: 0, page: null, cache: new Map(), hist: new Map(), h: null,
+    nb, idx: 0, page: null, edits: 0, thumbs: new Map(), cache: new Map(), hist: new Map(), h: null,
     view: { s: 1, tx: 0, ty: 0 }, fit: 1, r: 1, pointers: new Map(), late: new Map(), mode: null, drawPointer: null,
     cur: null, sel: null, saveTimer: null, onExit, thumbDirty: !nb.thumb, recorder: new Recorder(), play: null,
   };
@@ -141,6 +141,23 @@ function trimPages() {
   }
 }
 
+// While nothing else is going on, get the next and previous pages ready so turning to them is quick.
+function warmNeighbours() {
+  clearTimeout(S.warmT);
+  const me = S, idx = S.idx, todo = [idx + 1, idx - 1].filter(i => i >= 0 && i < S.nb.pageIds.length);
+  let list = null, n = 0;
+  const later = ms => { me.warmT = setTimeout(step, ms); };
+  const step = async () => {
+    if (S !== me || S.idx !== idx) return;
+    if (S.mode || S.pointers.size || penActive(1200)) { later(600); return; }
+    if (!list) { if (!todo.length) return; list = (await getPage(todo.shift())).strokes; n = 0; later(40); return; }
+    const until = performance.now() + 4;       // a few milliseconds at a time
+    while (n < list.length && performance.now() < until) warmStroke(list[n++]);
+    if (n >= list.length) list = null;
+    later(30);
+  };
+  later(700);
+}
 async function gotoPage(i, refit = false) {
   i = Math.max(0, Math.min(S.nb.pageIds.length - 1, i));
   await flush();
@@ -157,6 +174,7 @@ async function gotoPage(i, refit = false) {
   renderTexts();
   updateChrome();
   if (!R.pagesPanel.hidden) markCurrentThumb();
+  warmNeighbours();
 }
 
 // Play a short animation on the page itself (the canvases/text layer), never during drawing.
@@ -175,6 +193,7 @@ function rotateCurrentPage() {
   afterPageResize();
   renderBg(); renderInk(); renderTexts();
   if (S.idx === 0) S.thumbDirty = true;
+  S.edits = (S.edits || 0) + 1; S.thumbs.delete(S.page.id);
   changed();
   if (!R.pagesPanel.hidden) markCurrentThumb();
   animateSheet('turn-in', 420);
@@ -248,6 +267,7 @@ async function movePage(i, dir) {
 // ---------- Saving ----------
 function changed() {
   if (S.idx === 0) S.thumbDirty = true;
+  S.edits = (S.edits || 0) + 1; S.thumbs.delete(S.page.id);
   if (!S.dirtyAt) S.dirtyAt = performance.now();
   clearTimeout(S.saveTimer);
   S.saveTimer = setTimeout(saveWhenIdle, 700);
@@ -297,13 +317,31 @@ function pushUndo() {
   S.h.redo = [];
   updateChrome();
 }
+// The part of the page that differs between two versions: a box, 'none', or null for "redraw it all".
+function changedArea(a, b) {
+  if (a.images.length !== b.images.length || a.images.some((im, i) => !sameFields(im, b.images[i]))) return null;
+  const old = new Map(a.strokes.map((s, i) => [s.id, [s, i]])), kept = new Set();
+  let box = null, at = -1;
+  for (const s of b.strokes) {
+    const was = old.get(s.id);
+    if (!was) { box = joinBounds(box, strokeBounds(s)); continue; }
+    if (was[1] < at) return null;      // stacking order changed
+    at = was[1]; kept.add(s.id);
+    // every redraw rounds the box again, so compare where the line is, not the box object
+    const { bbox: p, ...o } = was[0], { bbox: q, ...n } = s;
+    if (!sameFields(o, n)) box = joinBounds(box, joinBounds(strokeBounds(was[0]), strokeBounds(s)));
+  }
+  for (const s of a.strokes) if (!kept.has(s.id)) box = joinBounds(box, strokeBounds(s));
+  return box || 'none';
+}
 function restore(snap) {
   snap = thaw(snap);
   const turned = snap.width !== S.page.width || snap.height !== S.page.height || (snap.bgRot || 0) !== (S.page.bgRot || 0);
+  const area = turned || S.play || S.mode || S.rot ? null : changedArea(S.page, snap);
   Object.assign(S.page, snap);
   clearSelection();
   if (turned) { afterPageResize(); renderBg(); }
-  renderInk();
+  if (area !== 'none') renderInk(null, area);
   renderTexts();
   changed();
   updateChrome();
@@ -486,19 +524,56 @@ function alphaFor(s) {
   return s.ts >= start && s.ts <= end && s.ts > start + p.t ? 0.13 : 1;
 }
 
-function renderInk(skip = null) {
+// region (page units): redraw only that part, for changes that touch a small area like erasing.
+function renderInk(skip = null, region = null) {
   const ctx = R.inkCtx, page = S.page;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (region) {
+    // whole device pixels, so the edge of the redrawn part can't show
+    const x0 = Math.max(0, Math.floor(region[0] * S.r)), y0 = Math.max(0, Math.floor(region[1] * S.r));
+    const x1 = Math.min(R.ink.width, Math.ceil(region[2] * S.r)), y1 = Math.min(R.ink.height, Math.ceil(region[3] * S.r));
+    if (x1 <= x0 || y1 <= y0) return;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
+    ctx.clearRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.setTransform(S.r, 0, 0, S.r, 0, 0);
+    drawContent(ctx, page, { skip, alphaFor: S.play ? alphaFor : null, region: [x0 / S.r, y0 / S.r, x1 / S.r, y1 / S.r], onImageLoad: () => S && S.page === page && renderInk(skip) });
+    ctx.restore();
+    return;
+  }
   ctx.clearRect(0, 0, R.ink.width, R.ink.height);
   ctx.setTransform(S.r, 0, 0, S.r, 0, 0);
   drawContent(ctx, page, { skip, alphaFor: S.play ? alphaFor : null, onImageLoad: () => S && S.page === page && renderInk(skip) });
 }
 let inkQueued = false;
-function renderInkSoon() { if (inkQueued) return; inkQueued = true; requestAnimationFrame(() => { inkQueued = false; S && renderInk(S.mode === 'move' || S.mode === 'scale' ? selIds() : null); }); }
+let inkRegion = null, inkAll = false, inkPage = null;
+function renderInkSoon(region = null) {
+  if (inkPage !== (S && S.page)) { inkRegion = null; inkAll = false; inkPage = S && S.page; }
+  if (region) inkRegion = joinBounds(inkRegion, region); else inkAll = true;
+  if (inkQueued) return;
+  inkQueued = true;
+  requestAnimationFrame(() => {
+    inkQueued = false;
+    const part = inkAll || !S || inkPage !== S.page ? null : inkRegion;
+    inkRegion = null; inkAll = false;
+    S && renderInk(S.mode === 'move' || S.mode === 'scale' ? selIds() : null, part);
+  });
+}
 
 let liveQueued = false;
 function scheduleLive() { if (liveQueued) return; liveQueued = true; requestAnimationFrame(drawLive); }
-function clearLive() { R.liveCtx.setTransform(1, 0, 0, 1, 0, 0); R.liveCtx.clearRect(0, 0, R.live.width, R.live.height); }
+// liveBox: the part of the live layer the current stroke covers, when that's all there is to clear.
+// livePencil: how far a Pencil stroke has been painted, so each frame only adds the new marks.
+let liveBox = null, livePencil = null;
+function clearLive() {
+  const ctx = R.liveCtx, L = S && S.liveRect;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (liveBox && L) {
+    const x = Math.floor((liveBox[0] - L.x0) * S.r) - 2, y = Math.floor((liveBox[1] - L.y0) * S.r) - 2;
+    ctx.clearRect(x, y, Math.ceil((liveBox[2] - liveBox[0]) * S.r) + 5, Math.ceil((liveBox[3] - liveBox[1]) * S.r) + 5);
+  } else ctx.clearRect(0, 0, R.live.width, R.live.height);
+  liveBox = null; livePencil = null;
+}
 
 // The live layer (the stroke you're drawing, eraser ring, lasso, hover dot) only covers the part of the page
 // on screen plus a margin, not the whole page, so zooming in doesn't make it huge. Its edges snap to a
@@ -523,9 +598,19 @@ function drawLive() {
   liveQueued = false;
   if (!S) return;
   const ctx = R.liveCtx;
+  const before = S.liveRect;
   placeLive();
-  clearLive();
   const L = S.liveRect;
+  if (L !== before) { liveBox = null; livePencil = null; }          // a new or moved layer
+  const c = S.mode === 'draw' ? S.cur : null;
+  if (c && c.style === 'pencil' && c.tool === 'pen' && !c.crisp) {
+    const first = c.points[0][2], started = livePencil && livePencil.points === c.points && livePencil.first === first && livePencil.pressure === c.pressure;
+    if (!started) { clearLive(); livePencil = { points: c.points, first, pressure: c.pressure, done: 0 }; }
+    ctx.setTransform(S.r, 0, 0, S.r, -L.x0 * S.r, -L.y0 * S.r);
+    livePencil.done = paintPencilFrom(ctx, c, livePencil.done);
+    return;
+  }
+  clearLive();
   ctx.setTransform(S.r, 0, 0, S.r, -L.x0 * S.r, -L.y0 * S.r);   // same scale as the ink layer, shifted to the visible area
   if (S.rot && S.rot.live && S.sel) {
     const { cx, cy, deg } = S.rot, page = S.page;
@@ -535,7 +620,9 @@ function drawLive() {
   } else if (S.mode === 'draw' && S.cur) {
     invalidateStroke(S.cur);
     // Predicted points only fill the gap on screen; they're never saved
-    drawStroke(ctx, S.ahead && S.ahead.length && !S.cur.snapped ? { ...S.cur, points: S.cur.points.concat(S.ahead) } : S.cur);
+    const shown = S.ahead && S.ahead.length && !S.cur.snapped ? { ...S.cur, points: S.cur.points.concat(S.ahead) } : S.cur;
+    drawStroke(ctx, shown);
+    liveBox = strokeBounds(shown);
   } else if (S.mode === 'erase' && S.eraserPos) {
     const [x, y] = S.eraserPos;
     ctx.beginPath(); ctx.arc(x, y, settings.tools.eraser.size / 2, 0, Math.PI * 2);
@@ -749,7 +836,7 @@ function penPoint(x, y, ev) {
 const usesPressure = c => settings.pressure && ['fountain', 'brush', 'pencil'].includes(c.style);
 function livePressure(c) { if (usesPressure(c)) { c.pressure = true; c.feel = 2; } }
 function beginTool(e) {
-  penForce = 0; movePressure = e.pressure;
+  penForce = 0; movePressure = e.pressure; S.ahead = null;
   R.stage.classList.add('writing'); clearTimeout(S.writingT); clearTimeout(S.cleanT);
   const [x, y] = toPage(e);
   S.drawPointer = e.pointerId; S.drawType = e.pointerType;
@@ -963,6 +1050,8 @@ function cleanupHandwriting(ids = null) {
   if (!plan.size) return 0;
   pushUndo();
   const from = new Map([...plan.keys()].map(s => [s, s.points]));
+  let area = null;                    // only the words that move need redrawing
+  for (const [s, to] of plan) area = joinBounds(area, joinBounds(strokeBounds(s), strokeBounds({ ...s, bbox: computeBBox(to) })));
   const set = t => {
     const e = t < 1 ? 1 - Math.pow(1 - t, 3) : 1;
     for (const [s, to] of plan) {
@@ -970,7 +1059,7 @@ function cleanupHandwriting(ids = null) {
       s.points = t >= 1 ? to : to.map((q, i) => [a[i][0] + (q[0] - a[i][0]) * e, a[i][1] + (q[1] - a[i][1]) * e, ...q.slice(2)]);
       s.bbox = computeBBox(s.points); invalidateStroke(s);
     }
-    renderInk();
+    renderInk(null, area);
   };
   const finish = () => {
     for (const s of plan.keys()) {
@@ -1005,15 +1094,16 @@ function eraseAt(x, y) {
 
   if (settings.tools.eraser.mode === 'smooth') {
     // Smooth erase: rub out only the ink under the eraser; the rest of each line stays.
-    let changedAny = false;
+    let changedAny = false, area = null;
     const out = [];
     for (const s of S.page.strokes) {
       const pieces = s.tool === 'fill' ? null : eraseFromStroke(s, px, py, x, y, r);
       if (pieces === null) { out.push(s); continue; }
       if (!changedAny) { startUndo(); changedAny = true; }
+      area = joinBounds(area, strokeBounds(s));
       for (const pc of pieces) { pc.id = uid(); const reach = strokeReach(pc); if (reach > pc.size) pc.reach = Math.round(reach * 10) / 10; else delete pc.reach; out.push(pc); }
     }
-    if (changedAny) { S.page.strokes = out; renderInkSoon(); }
+    if (changedAny) { S.page.strokes = out; renderInkSoon(area); }
     return;
   }
 
@@ -1031,7 +1121,7 @@ function eraseAt(x, y) {
   startUndo();
   const gone = new Set(hits);
   S.page.strokes = S.page.strokes.filter(s => !gone.has(s));
-  renderInkSoon();
+  renderInkSoon(hits.reduce((box, s) => joinBounds(box, strokeBounds(s)), null));
 }
 
 // ---------- Pinch zoom / pan ----------
@@ -1268,8 +1358,8 @@ function finishLasso() {
   const poly = S.lasso;
   if (!poly || poly.length < 4) return;
   const page = S.page;
-  const sel = { strokes: new Set(), texts: new Set(), images: new Set() };
-  for (const s of page.strokes) if (strokeInLasso(s, poly)) sel.strokes.add(s.id);
+  const sel = { strokes: new Set(), texts: new Set(), images: new Set() }, box = computeBBox(poly);
+  for (const s of page.strokes) if (strokeInLasso(s, poly, box)) sel.strokes.add(s.id);
   for (const t of page.texts) { const [a, b, c, d] = textBounds(t, textHeight(t)); if (pointInPolygon((a + c) / 2, (b + d) / 2, poly)) sel.texts.add(t.id); }
   for (const im of page.images) if (pointInPolygon(im.x + im.w / 2, im.y + im.h / 2, poly)) sel.images.add(im.id);
   if (!sel.strokes.size && !sel.texts.size && !sel.images.size) return;
@@ -1855,16 +1945,18 @@ function buildPagesPanel() {
 }
 async function drawThumb(holder) {
   if (!S) return;
-  const i = +holder.dataset.i;
-  if (i === S.idx) await flush();
+  const i = +holder.dataset.i, id = S.nb.pageIds[i];
+  const show = src => { holder.innerHTML = ''; holder.append(el('img', { src, alt: '', draggable: 'false' })); };
+  if (S.thumbs.has(id)) { show(S.thumbs.get(id)); return; }      // unchanged since it was last drawn
+  const edits = S.edits;
   const page = await getPage(i);
   const c = await renderPageCanvas(page, 150);
   // keep a small JPEG instead of a live canvas (Safari limits how much canvas memory a page may hold)
-  const img = el('img', { src: c.toDataURL('image/jpeg', 0.85), alt: '', draggable: 'false' });
+  const src = c.toDataURL('image/jpeg', 0.85);
   c.width = c.height = 0;
   if (!S) return;
-  holder.innerHTML = '';
-  holder.append(img);
+  if (S.edits === edits) S.thumbs.set(id, src);
+  show(src);
 }
 function markCurrentThumb() {
   $$('.thumb', R.pagesPanel).forEach(t => t.classList.toggle('on', +t.dataset.i === S.idx));
@@ -1909,7 +2001,7 @@ async function applyPaper(template, paperColor, all) {
     await db.put('pages', p);
   }
   if (all) { S.nb.template = template; S.nb.paperColor = paperColor; await saveNotebook(); }
-  S.thumbDirty = true;
+  S.thumbDirty = true; S.edits++; S.thumbs.clear();
   renderBg();
 }
 
